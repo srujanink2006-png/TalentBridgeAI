@@ -74,12 +74,15 @@ export default function Dashboard() {
           <h1>Good to see you, <em>{user.name.split(' ')[0]}.</em></h1>
           <p>Your next opportunity can start with one small step.</p>
         </div>
-        <Link className="btn btn-primary" to="/jobs">Explore jobs <ArrowUpRight size={17} /></Link>
+        <div className="welcome-actions">
+          <Link className="btn btn-outline" to="/applications">My applications <ArrowUpRight size={17} /></Link>
+          <Link className="btn btn-primary" to="/jobs">Explore jobs <ArrowUpRight size={17} /></Link>
+        </div>
       </div>
 
       <div className="stats-grid">
         <div className="stat-card"><span className="stat-icon"><Briefcase /></span><b>{apps.length}</b><small>Applications sent</small></div>
-        <div className="stat-card"><span className="stat-icon mint"><Clock /></span><b>{apps.filter(app => ['reviewing', 'shortlisted', 'interview'].includes(app.status)).length}</b><small>In progress</small></div>
+        <div className="stat-card"><span className="stat-icon mint"><Clock /></span><b>{apps.filter(app => ['reviewing', 'under_review', 'shortlisted', 'interview', 'interview_scheduled'].includes(app.status)).length}</b><small>In progress</small></div>
         <div className="stat-card"><span className="stat-icon lavender"><FileText /></span><b>{profile?.resumeUrl ? 'Ready' : 'Add'}</b><small>Resume status</small></div>
       </div>
 
@@ -90,11 +93,11 @@ export default function Dashboard() {
             <span className="count-pill">{apps.length}</span>
           </div>
           {apps.length ? apps.slice(0, 5).map(application => (
-            <div className="application-row" key={application._id}>
+            <Link className="application-row dashboard-application-row" key={application._id} to={`/applications/${application._id}`}>
               <div className="company-avatar">{application.job?.company?.[0] || 'J'}</div>
               <div className="application-info"><b>{application.job?.title || 'Role removed'}</b><small>{application.job?.company}</small></div>
               <span className={`status status-${application.status}`}>{application.status}</span>
-            </div>
+            </Link>
           )) : <div className="empty-inline">No applications yet. <Link to="/jobs">Explore open roles</Link>.</div>}
         </div>
 

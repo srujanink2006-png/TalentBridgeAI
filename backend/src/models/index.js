@@ -9,31 +9,93 @@ const userSchema = new mongoose.Schema({
   skills: [String], experience: String, education: String,
   companyName: String, companyWebsite: String, companyVerified: { type: Boolean, default: false },
   resumeUrl: String, resumeText: String,
+  savedJobs: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Job' }],
   createdAt: { type: Date, default: Date.now }
 }, { timestamps: true });
 
 const jobSchema = new mongoose.Schema({
   title: { type: String, required: true, trim: true },
   company: { type: String, required: true },
-  employer: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
-  description: { type: String, required: true },
-  requirements: [String], skills: [String],
+  employer: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User',
+    required() { return !this.external; }
+  },
+  description: {
+    type: String,
+    required() { return !this.external; }
+  },
+  requirements: [String], responsibilities: [String], skills: [String],
+  companyLogo: String,
   location: { type: String, default: 'Remote' },
-  type: { type: String, enum: ['Full-time', 'Part-time', 'Contract', 'Internship', 'Temporary'], default: 'Full-time' },
+  type: {
+    type: String,
+    enum: ['Full-time', 'Part-time', 'Contract', 'Internship', 'Temporary', 'Freelance', 'Not specified', 'Not provided'],
+    default: 'Full-time'
+  },
   workplace: { type: String, enum: ['Remote', 'Hybrid', 'On-site'], default: 'Hybrid' },
   salaryMin: Number, salaryMax: Number, currency: { type: String, default: 'USD' },
+  salaryText: String, postedAt: Date,
   category: String, experienceLevel: { type: String, default: 'Entry level' },
+  external: { type: Boolean, default: false },
+  externalKey: String,
+  source: String,
+  lastSeenAt: Date,
   status: { type: String, enum: ['active', 'paused', 'closed'], default: 'active' },
   verified: { type: Boolean, default: false }, featured: { type: Boolean, default: false },
   applicationDeadline: Date
 }, { timestamps: true });
+jobSchema.index(
+  { externalKey: 1 },
+  { unique: true, partialFilterExpression: { external: true } }
+);
+
+const applicationProfileSchema = new mongoose.Schema({
+  name: String,
+  email: String,
+  phone: String,
+  location: String,
+  education: String,
+  experience: String,
+  skills: [String]
+}, { _id: false });
+
+const applicationHistorySchema = new mongoose.Schema({
+  status: { type: String, required: true },
+  changedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+  note: { type: String, maxlength: 1000, default: '' },
+  changedAt: { type: Date, default: Date.now }
+}, { _id: false });
+
+const interviewSchema = new mongoose.Schema({
+  scheduledAt: Date,
+  instructions: { type: String, maxlength: 2000, default: '' }
+}, { _id: false });
 
 const applicationSchema = new mongoose.Schema({
   job: { type: mongoose.Schema.Types.ObjectId, ref: 'Job', required: true },
   candidate: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
   coverLetter: String,
-  status: { type: String, enum: ['submitted', 'reviewing', 'shortlisted', 'interview', 'offered', 'rejected'], default: 'submitted' },
-  matchScore: Number, notes: String
+  profileSnapshot: { type: applicationProfileSchema, default: () => ({}) },
+  resumeUrl: String,
+  deliveryStatus: {
+    type: String,
+    enum: ['platform_recruiter', 'external_tracking_only'],
+    default: 'platform_recruiter'
+  },
+  status: {
+    type: String,
+    enum: [
+      'applied', 'under_review', 'shortlisted', 'interview_scheduled',
+      'selected', 'rejected', 'withdrawn',
+      'submitted', 'reviewing', 'interview', 'offered'
+    ],
+    default: 'applied'
+  },
+  statusHistory: { type: [applicationHistorySchema], default: [] },
+  interview: { type: interviewSchema, default: () => ({}) },
+  recruiterNotes: { type: String, maxlength: 4000, default: '' },
+  matchScore: Number
 }, { timestamps: true });
 applicationSchema.index({ job: 1, candidate: 1 }, { unique: true });
 

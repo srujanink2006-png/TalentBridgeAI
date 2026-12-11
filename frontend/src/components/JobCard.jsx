@@ -1,4 +1,4 @@
-import { ArrowUpRight, BadgeCheck, Briefcase, MapPin } from 'lucide-react';
+import { BadgeCheck, Bookmark, Briefcase, MapPin } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
 function formatPostedAt(value) {
@@ -15,10 +15,12 @@ function formatPostedAt(value) {
 
 function formatSalary(job) {
   if (job.salaryText) return `Salary ${job.salaryText}`;
-  if (!job.salaryMin && !job.salaryMax) return 'Salary not listed';
+  if (!job.salaryMin && !job.salaryMax) return 'Salary not provided';
   const format = value => new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 }).format(value);
-  if (job.salaryMin && job.salaryMax) return `Salary ${format(job.salaryMin)}–${format(job.salaryMax)}`;
-  return `Salary ${format(job.salaryMin || job.salaryMax)}+`;
+  const range = job.salaryMin && job.salaryMax
+    ? `${format(job.salaryMin)}–${format(job.salaryMax)}`
+    : `${format(job.salaryMin || job.salaryMax)}+`;
+  return `Salary ${range}${job.currency ? ` ${job.currency}` : ' (currency not provided)'}`;
 }
 
 function formatTalentBridgeSalary(job) {
@@ -29,14 +31,14 @@ function formatTalentBridgeSalary(job) {
   return `Salary ${format(job.salaryMin || job.salaryMax)}+`;
 }
 
-export default function JobCard({ job, isNew = false }) {
+export default function JobCard({ job, isNew = false, isSaved = false, onToggleSaved }) {
   const postedAt = job.postedAt || job.createdAt;
   const postedLabel = formatPostedAt(postedAt);
   const companyInitial = job.company?.trim()?.[0]?.toUpperCase() || 'J';
-  const jobType = job.type || 'Not specified';
-  const location = job.external && job.location?.toLowerCase() !== 'remote'
-    ? `Remote · ${job.location}`
-    : job.location || 'Remote';
+  const jobType = job.external && (!job.type || job.type === 'Not specified')
+    ? 'Not provided'
+    : job.type || 'Not specified';
+  const location = job.location?.trim() || (job.external ? 'Not provided' : 'Remote');
 
   return (
     <article className={`job-card${job.external ? ' job-card-external' : ''}${isNew ? ' job-card-new' : ''}`}>
@@ -65,13 +67,22 @@ export default function JobCard({ job, isNew = false }) {
         <div className="job-card-badges">
           {isNew && <span className="job-new-badge">NEW</span>}
           <span className="job-type">{jobType}</span>
+          {onToggleSaved && (
+            <button
+              type="button"
+              className={`save-job-button${isSaved ? ' saved' : ''}`}
+              aria-label={isSaved ? `Remove ${job.title} from saved jobs` : `Save ${job.title}`}
+              aria-pressed={isSaved}
+              onClick={() => onToggleSaved(job._id)}
+            >
+              <Bookmark size={16} fill={isSaved ? 'currentColor' : 'none'} />
+            </button>
+          )}
         </div>
       </div>
 
       <h3>
-        {job.external
-          ? <a href={job.applyUrl} target="_blank" rel="noopener">{job.title}</a>
-          : <Link to={`/jobs/${job._id}`}>{job.title}</Link>}
+        <Link to={`/jobs/${job._id}`}>{job.title}</Link>
       </h3>
       <div className="company-line">
         {job.company}
@@ -89,18 +100,20 @@ export default function JobCard({ job, isNew = false }) {
       </div>
 
       <p className="job-excerpt">
-        {job.description?.slice(0, 125) || 'Open the listing to view the full role details.'}
+        {job.description?.trim()?.slice(0, 125)
+          || (job.external ? 'Description not provided by the source.' : 'Open the listing to view the full role details.')}
         {job.description?.length > 125 ? '…' : ''}
       </p>
 
       <div className="job-card-bottom">
         <div className="tag-row">
           {(job.skills || []).slice(0, 3).map(skill => <span className="tag" key={skill}>{skill}</span>)}
-          {job.external && <a className="job-source-link" href={job.sourceUrl || job.applyUrl} target="_blank" rel="noopener">{job.source} source</a>}
+          {job.external && <span className="job-source-link">Source: {job.source || 'External source'}</span>}
         </div>
-        {job.external
-          ? <a className="job-apply-link" href={job.applyUrl} target="_blank" rel="noopener">Apply <ArrowUpRight size={16} /></a>
-          : <Link className="round-link" to={`/jobs/${job._id}`} aria-label={`View ${job.title}`}><ArrowUpRight size={18} /></Link>}
+        <div className="job-card-actions">
+          <Link className="job-card-action job-card-view" to={`/jobs/${job._id}`}>View Details</Link>
+          <Link className="job-card-action job-card-apply" to={`/jobs/${job._id}/apply`}>Apply Now</Link>
+        </div>
       </div>
     </article>
   );

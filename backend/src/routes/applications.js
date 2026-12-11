@@ -1,34 +1,213 @@
 import { Router } from 'express';
+import { body, validationResult } from 'express-validator';
 import { Application, Job, Notification } from '../models/index.js';
 import { protect, allow } from '../middleware/auth.js';
 import { wrap } from '../utils/async.js';
+
 const router = Router();
-router.post('/:jobId', protect, allow('seeker'), wrap(async (req, res) => {
-  const job = await Job.findById(req.params.jobId);
-  if (!job || job.status !== 'active') return res.status(404).json({ message: 'Job unavailable' });
-  const coverLetter = typeof req.body.coverLetter === 'string' ? req.body.coverLetter.trim().slice(0, 3000) : '';
-  const app = await Application.create({ job: job._id, candidate: req.user._id, coverLetter });
-  await Notification.create({ user: job.employer, title: 'New application', message: `${req.user.name} applied for ${job.title}`, link: '/employer' });
-  res.status(201).json({ application: app });
+const recruiterStatuses = ['under_review', 'shortlisted', 'interview_scheduled', 'selected', 'rejected'];
+const finalStatuses = ['selected', 'rejected', 'withdrawn'];
+
+function applicationProfile(user) {
+  return {
+    name: user.name,
+    email: user.email,
+    phone: user.phone || '',
+    location: user.location || '',
+    education: user.education || '',
+    experience: user.experience || '',
+    skills: Array.isArray(user.skills) ? user.skills : []
+  };
+}
+
+router.post('/:jobId', protect, allow('seeker'), [
+  body('coverLetter').optional().isString().isLength({ max: 3000 }),
+  body('resumeUrl').optional().isString().isLength({ max: 500 })
+], wrap(async (req, res) => {
+  const errors = validationResult(req);
+  if (!errors.isEmpty()) return res.status(400).json({ message: 'Please check your application details', errors: errors.array() });
+
+  const job = await Job.findOne({ _id: req.params.jobId, status: 'active' });
+  if (!job) return res.status(404).json({ message: 'Job unavailable' });
+  if (req.body.resumeUrl && req.body.resumeUrl !== req.user.resumeUrl) {
+    return res.status(400).json({ message: 'Upload your resume to your profile before attaching it.' });
+  }
+
+  let application;
+  try {
+    application = await Application.create({
+      job: job._id,
+      candidate: req.user._id,
+      coverLetter: typeof req.body.coverLetter === 'string' ? req.body.coverLetter.trim() : '',
+      profileSnapshot: applicationProfile(req.user),
+      resumeUrl: req.user.resumeUrl || '',
+      deliveryStatus: job.external ? 'external_tracking_only' : 'platform_recruiter',
+      status: 'applied',
+      statusHistory: [{
+        status: 'applied',
+        changedBy: req.user._id,
+        note: job.external
+          ? 'Saved to TalentBridge tracking; not sent to the external employer'
+          : 'Application submitted'
+      }]
+    });
+  } catch (error) {
+    if (error.code === 11000) {
+      return res.status(409).json({ message: 'You have already applied for this job.' });
+    }
+    throw error;
+  }
+
+  if (!job.external) {
+    await Notification.create({
+      user: job.employer,
+      title: 'New application',
+      message: `${req.user.name} applied for ${job.title}`,
+      link: `/employer/job/${job._id}`
+    });
+  }
+  res.status(201).json({ application });
 }));
+
 router.get('/mine', protect, allow('seeker'), wrap(async (req, res) => {
-  const applications = await Application.find({ candidate: req.user._id }).populate('job').sort({ createdAt: -1 });
+  const applications = await Application.find({ candidate: req.user._id })
+    .select('-recruiterNotes')
+    .populate('job', 'title company location type workplace salaryMin salaryMax currency salaryText experienceLevel external source')
+    .sort({ createdAt: -1 });
   res.json({ applications });
 }));
+
 router.get('/job/:jobId', protect, allow('employer', 'admin'), wrap(async (req, res) => {
   const job = await Job.findById(req.params.jobId);
-  if (!job || (req.user.role !== 'admin' && String(job.employer) !== String(req.user._id))) return res.status(403).json({ message: 'Not authorized' });
-  const applications = await Application.find({ job: job._id }).populate('candidate', 'name email headline location skills resumeUrl').sort({ createdAt: -1 });
+  if (!job || (req.user.role !== 'admin' && String(job.employer) !== String(req.user._id))) {
+    return res.status(403).json({ message: 'Not authorized' });
+  }
+  const applications = await Application.find({ job: job._id })
+    .populate('candidate', 'name email headline location phone skills experience education resumeUrl')
+    .sort({ createdAt: -1 });
   res.json({ applications });
 }));
-router.patch('/:id/status', protect, allow('employer', 'admin'), wrap(async (req, res) => {
-  const app = await Application.findById(req.params.id).populate('job');
-  if (!app) return res.status(404).json({ message: 'Application not found' });
-  if (req.user.role !== 'admin' && String(app.job.employer) !== String(req.user._id)) return res.status(403).json({ message: 'Not authorized' });
-  const statuses = ['reviewing','shortlisted','interview','offered','rejected'];
-  if (!statuses.includes(req.body.status)) return res.status(400).json({ message: 'Invalid status' });
-  app.status = req.body.status; await app.save();
-  await Notification.create({ user: app.candidate, title: 'Application update', message: `Your application for ${app.job.title} is now ${app.status}.`, link: '/dashboard' });
-  res.json({ application: app });
+
+router.get('/:id', protect, wrap(async (req, res) => {
+  const application = await Application.findById(req.params.id).populate('job');
+  if (!application) return res.status(404).json({ message: 'Application not found' });
+  if (!application.job) return res.status(404).json({ message: 'The associated job no longer exists' });
+
+  const isCandidate = req.user.role === 'seeker'
+    && String(application.candidate) === String(req.user._id);
+  const isHiringTeam = ['employer', 'admin'].includes(req.user.role)
+    && (req.user.role === 'admin' || String(application.job.employer) === String(req.user._id));
+  if (!isCandidate && !isHiringTeam) return res.status(403).json({ message: 'Not authorized' });
+
+  const result = application.toObject();
+  if (isCandidate) delete result.recruiterNotes;
+  res.json({ application: result });
 }));
+
+router.patch('/:id/status', protect, allow('employer', 'admin'), [
+  body('status').optional().isIn(recruiterStatuses),
+  body('candidateMessage').optional().isString().isLength({ max: 1000 }),
+  body('recruiterNotes').optional().isString().isLength({ max: 4000 }),
+  body('interview').optional().isObject()
+], wrap(async (req, res) => {
+  const errors = validationResult(req);
+  if (!errors.isEmpty()) return res.status(400).json({ message: 'Please check the application update', errors: errors.array() });
+
+  const application = await Application.findById(req.params.id).populate('job');
+  if (!application) return res.status(404).json({ message: 'Application not found' });
+  if (!application.job) return res.status(404).json({ message: 'The associated job no longer exists' });
+  if (application.job.external) {
+    return res.status(409).json({ message: 'Applications for external listings are tracked in TalentBridge only; their employers cannot update status here.' });
+  }
+  if (req.user.role !== 'admin' && String(application.job.employer) !== String(req.user._id)) {
+    return res.status(403).json({ message: 'Not authorized' });
+  }
+  if (finalStatuses.includes(application.status)) {
+    return res.status(409).json({ message: 'This application is already in a final status.' });
+  }
+
+  const previousStatus = application.status;
+  let interviewChanged = false;
+  if (req.body.status && req.body.status !== previousStatus) {
+    application.status = req.body.status;
+    application.statusHistory.push({
+      status: req.body.status,
+      changedBy: req.user._id,
+      note: typeof req.body.candidateMessage === 'string' ? req.body.candidateMessage.trim() : ''
+    });
+  }
+  if (req.body.recruiterNotes !== undefined) {
+    application.recruiterNotes = req.body.recruiterNotes.trim();
+  }
+  if (req.body.interview !== undefined) {
+    const { scheduledAt, instructions = '' } = req.body.interview;
+    const parsedDate = scheduledAt ? new Date(scheduledAt) : null;
+    if (scheduledAt && Number.isNaN(parsedDate.getTime())) {
+      return res.status(400).json({ message: 'Provide a valid interview date and time.' });
+    }
+    if (typeof instructions !== 'string' || instructions.length > 2000) {
+      return res.status(400).json({ message: 'Interview instructions must be 2000 characters or fewer.' });
+    }
+    const before = application.interview?.scheduledAt?.getTime?.() || null;
+    const beforeInstructions = application.interview?.instructions || '';
+    application.interview = { scheduledAt: parsedDate, instructions: instructions.trim() };
+    interviewChanged = before !== (parsedDate?.getTime() || null)
+      || beforeInstructions !== instructions.trim();
+  }
+
+  await application.save();
+
+  const candidateMessage = typeof req.body.candidateMessage === 'string'
+    ? req.body.candidateMessage.trim()
+    : '';
+  if (application.status !== previousStatus || interviewChanged || candidateMessage) {
+    const notificationMessage = candidateMessage || (
+      application.status !== previousStatus
+        ? `Your application for ${application.job.title} is now ${application.status.replace(/_/g, ' ')}.`
+        : `Interview details for ${application.job.title} have been updated.`
+    );
+    await Notification.create({
+      user: application.candidate,
+      title: 'Application update',
+      message: notificationMessage,
+      link: `/applications/${application._id}`
+    });
+  }
+
+  res.json({ application });
+}));
+
+router.patch('/:id/withdraw', protect, allow('seeker'), wrap(async (req, res) => {
+  const application = await Application.findOne({
+    _id: req.params.id,
+    candidate: req.user._id
+  }).populate('job');
+  if (!application) return res.status(404).json({ message: 'Application not found' });
+  if (!application.job) return res.status(404).json({ message: 'The associated job no longer exists' });
+  if (finalStatuses.includes(application.status)) {
+    return res.status(409).json({ message: 'This application can no longer be withdrawn.' });
+  }
+
+  application.status = 'withdrawn';
+  application.statusHistory.push({
+    status: 'withdrawn',
+    changedBy: req.user._id,
+    note: application.job.external
+      ? 'Tracking record withdrawn by candidate; the external employer was not notified'
+      : 'Withdrawn by candidate'
+  });
+  await application.save();
+  if (!application.job.external) {
+    await Notification.create({
+      user: application.job.employer,
+      title: 'Application withdrawn',
+      message: `${req.user.name} withdrew their application for ${application.job.title}.`,
+      link: `/employer/job/${application.job._id}`
+    });
+  }
+  const result = application.toObject();
+  delete result.recruiterNotes;
+  res.json({ application: result });
+}));
+
 export default router;

@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Router } from 'express';
 import { body, validationResult } from 'express-validator';
-import { Job, Application } from '../models/index.js';
+import { Job, User } from '../models/index.js';
 import { protect, allow } from '../middleware/auth.js';
 import { wrap } from '../utils/async.js';
 const router = Router();
@@ -16,6 +16,9 @@ let remotiveCache;
 let remotiveRequest;
 let himalayasCache;
 let himalayasRequest;
+let externalJobCache = new Map();
+let externalJobSyncAt = 0;
+let externalJobSyncRequest;
 let remotiveCacheLoaded = false;
 let remotiveCacheWarning = '';
 const remotiveCacheDirectory = fileURLToPath(new URL('../../.cache/', import.meta.url));
@@ -97,15 +100,14 @@ function normalizeRemoteOkJob(job) {
     title: String(job.position).trim(),
     company: String(job.company).trim(),
     companyLogo,
-    location: String(job.location || 'Remote').trim(),
+    location: String(job.location || '').trim(),
     workplace: 'Remote',
     type,
-    description: cleanDescription(job.description).slice(0, 1000),
+    description: cleanDescription(job.description).slice(0, 20000),
     skills: tags,
     salaryMin,
     salaryMax,
     postedAt: postedAt.toISOString(),
-    applyUrl: applyUrl.href,
     source: 'Remote OK'
   };
 }
@@ -150,15 +152,14 @@ function normalizeRemotiveJob(job) {
     title: String(job.title).trim(),
     company: String(job.company_name).trim(),
     companyLogo,
-    location: String(job.candidate_required_location || 'Remote').trim(),
+    location: String(job.candidate_required_location || '').trim(),
     workplace: 'Remote',
-    type: typeNames[rawType] || (rawType ? rawType.replace(/_/g, ' ') : 'Not specified'),
+    type: typeNames[rawType] || 'Not specified',
     category: typeof job.category === 'string' ? job.category : '',
-    description: cleanDescription(job.description).slice(0, 1000),
+    description: cleanDescription(job.description).slice(0, 20000),
     skills: tags,
     salaryText: typeof job.salary === 'string' ? job.salary.trim() : '',
     postedAt: postedAt.toISOString(),
-    applyUrl: applyUrl.href,
     source: 'Remotive'
   };
 }
@@ -232,16 +233,79 @@ function normalizeHimalayasJob(job) {
     location: exactIndiaLocation ? 'India' : 'Eligible in India',
     eligibleInIndia: true,
     workplace: 'Remote',
-    type: typeNames[rawType] || (rawType ? rawType.replace(/\b\w/g, character => character.toUpperCase()) : 'Not specified'),
+    type: typeNames[rawType] || 'Not specified',
     category: categories[0] || '',
-    description: cleanDescription(job.description).slice(0, 1000),
+    description: cleanDescription(job.description).slice(0, 20000),
     skills: [...new Set(categories)].slice(0, 8),
     salaryText,
     postedAt: postedAt.toISOString(),
-    applyUrl: applyUrl.href,
-    sourceUrl: sourceUrl.href,
     source: 'Himalayas'
   };
+}
+
+async function syncExternalJobs(listings) {
+  if (!listings.length) return [];
+  if (externalJobSyncRequest) await externalJobSyncRequest;
+
+  const keys = listings.map(listing => listing._id);
+  const needsSync = Date.now() - externalJobSyncAt >= marketCacheMs
+    || keys.some(key => !externalJobCache.has(key));
+
+  if (needsSync) {
+    externalJobSyncRequest = (async () => {
+      const lastSeenAt = new Date();
+      await Job.bulkWrite(listings.map(listing => ({
+        updateOne: {
+          filter: { externalKey: listing._id },
+          update: {
+            $set: {
+              external: true,
+              externalKey: listing._id,
+              source: listing.source || 'External source',
+              title: listing.title,
+              company: listing.company,
+              companyLogo: listing.companyLogo || '',
+              description: listing.description || '',
+              requirements: listing.requirements || [],
+              responsibilities: listing.responsibilities || [],
+              skills: listing.skills || [],
+              location: listing.location || '',
+              workplace: listing.workplace || 'Remote',
+              type: listing.type || 'Not provided',
+              salaryMin: listing.salaryMin || 0,
+              salaryMax: listing.salaryMax || 0,
+              salaryText: listing.salaryText || '',
+              currency: listing.currency || '',
+              category: listing.category || '',
+              experienceLevel: listing.experienceLevel || 'Not provided',
+              postedAt: listing.postedAt ? new Date(listing.postedAt) : undefined,
+              status: 'active',
+              verified: false,
+              lastSeenAt
+            }
+          },
+          upsert: true
+        }
+      })), { ordered: false });
+
+      await Job.updateMany(
+        { external: true, status: 'active', lastSeenAt: { $lt: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000) } },
+        { $set: { status: 'closed' } }
+      );
+
+      const records = await Job.find({ externalKey: { $in: keys } });
+      externalJobCache = new Map(records.map(record => [record.externalKey, record]));
+      externalJobSyncAt = Date.now();
+    })();
+
+    try {
+      await externalJobSyncRequest;
+    } finally {
+      externalJobSyncRequest = null;
+    }
+  }
+
+  return keys.map(key => externalJobCache.get(key)).filter(Boolean);
 }
 
 async function getMarketJobs() {
@@ -414,6 +478,7 @@ router.get('/market', wrap(async (_req, res) => {
     }
   }
   jobs.sort((a, b) => new Date(b.postedAt) - new Date(a.postedAt));
+  const persistedExternalJobs = await syncExternalJobs(jobs);
   const warnings = [
     ...(remoteOkResult.status === 'rejected' ? ['Remote OK is temporarily unavailable.'] : []),
     ...(remotiveResult.status === 'rejected' ? ['Remotive is temporarily unavailable.'] : []),
@@ -422,18 +487,18 @@ router.get('/market', wrap(async (_req, res) => {
   ];
   const updatedAt = availableFeeds.map(feed => feed.updatedAt).filter(Boolean).sort().pop() || '';
   const stale = availableFeeds.some(feed => feed.stale) || warnings.length > 0;
-  const talentBridgeJobs = await Job.find({ status: 'active' })
+  const talentBridgeJobs = await Job.find({ status: 'active', external: { $ne: true } })
     .populate('employer', 'name companyVerified')
     .sort({ featured: -1, createdAt: -1 })
     .limit(24);
 
   res.set('Cache-Control', 'no-store');
-  res.json({ jobs, talentBridgeJobs, updatedAt, stale, warning: [...new Set(warnings)].join(' ') });
+  res.json({ jobs: persistedExternalJobs, talentBridgeJobs, updatedAt, stale, warning: [...new Set(warnings)].join(' ') });
 }));
 
 router.get('/', wrap(async (req, res) => {
-  const { q, location, type, workplace, page = 1 } = req.query;
-  const filter = { status: 'active' };
+  const { q, location, type, workplace, experienceLevel, salaryMin, salaryMax, page = 1 } = req.query;
+  const filter = { status: 'active', external: { $ne: true } };
   const escapeRegex = value => String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   if (q) {
     const safeQuery = escapeRegex(q);
@@ -441,12 +506,22 @@ router.get('/', wrap(async (req, res) => {
       { title: new RegExp(safeQuery, 'i') },
       { company: new RegExp(safeQuery, 'i') },
       { skills: new RegExp(safeQuery, 'i') },
-      { description: new RegExp(safeQuery, 'i') }
+      { description: new RegExp(safeQuery, 'i') },
+      { responsibilities: new RegExp(safeQuery, 'i') }
     ];
   }
   if (location) filter.location = new RegExp(escapeRegex(location), 'i');
   if (type) filter.type = type;
   if (workplace) filter.workplace = workplace;
+  if (experienceLevel) filter.experienceLevel = experienceLevel;
+  const minimumSalary = Number(salaryMin);
+  const maximumSalary = Number(salaryMax);
+  if (Number.isFinite(minimumSalary) && minimumSalary > 0) {
+    filter.salaryMax = { $gte: minimumSalary };
+  }
+  if (Number.isFinite(maximumSalary) && maximumSalary > 0) {
+    filter.salaryMin = { $lte: maximumSalary };
+  }
   const requestedPage = Math.min(Math.max(Number.parseInt(page, 10) || 1, 1), 10000);
   const limit = 12;
   const [jobs, total] = await Promise.all([
@@ -459,6 +534,14 @@ router.get('/mine', protect, allow('employer'), wrap(async (req, res) => {
   const jobs = await Job.find({ employer: req.user._id }).sort({ createdAt: -1 });
   res.json({ jobs });
 }));
+router.get('/saved', protect, allow('seeker'), wrap(async (req, res) => {
+  const user = await User.findById(req.user._id).populate({
+    path: 'savedJobs',
+    match: { status: 'active' },
+    populate: { path: 'employer', select: 'name companyVerified' }
+  });
+  res.json({ jobs: user.savedJobs });
+}));
 router.post('/', protect, allow('employer', 'admin'), [
   body('title').trim().isLength({ min: 3, max: 160 }),
   body('description').trim().isLength({ min: 20, max: 20000 }),
@@ -469,8 +552,22 @@ router.post('/', protect, allow('employer', 'admin'), [
   if (!errors.isEmpty()) return res.status(400).json({ message: 'Please check the job details', errors: errors.array() });
   const data = { ...req.body, employer: req.user._id, company: req.body.company || req.user.companyName || req.user.name };
   delete data.verified;
+  delete data.external;
+  delete data.externalKey;
+  delete data.source;
+  delete data.lastSeenAt;
   const job = await Job.create(data);
   res.status(201).json({ job });
+}));
+router.post('/:id/save', protect, allow('seeker'), wrap(async (req, res) => {
+  const job = await Job.findOne({ _id: req.params.id, status: 'active' });
+  if (!job) return res.status(404).json({ message: 'Job not found or no longer active' });
+  await User.updateOne({ _id: req.user._id }, { $addToSet: { savedJobs: job._id } });
+  res.json({ saved: true });
+}));
+router.delete('/:id/save', protect, allow('seeker'), wrap(async (req, res) => {
+  await User.updateOne({ _id: req.user._id }, { $pull: { savedJobs: req.params.id } });
+  res.json({ saved: false });
 }));
 router.get('/:id', wrap(async (req, res) => {
   const job = await Job.findById(req.params.id).populate('employer', 'name companyName companyVerified companyWebsite');
@@ -480,14 +577,16 @@ router.get('/:id', wrap(async (req, res) => {
 router.put('/:id', protect, allow('employer', 'admin'), wrap(async (req, res) => {
   const job = await Job.findById(req.params.id);
   if (!job) return res.status(404).json({ message: 'Job not found' });
+  if (job.external) return res.status(403).json({ message: 'External listings cannot be edited here.' });
   if (req.user.role !== 'admin' && String(job.employer) !== String(req.user._id)) return res.status(403).json({ message: 'Not your job' });
-  const allowed = ['title','description','requirements','skills','location','type','workplace','salaryMin','salaryMax','currency','category','experienceLevel','status','applicationDeadline'];
+  const allowed = ['title','description','requirements','responsibilities','skills','location','type','workplace','salaryMin','salaryMax','currency','category','experienceLevel','status','applicationDeadline'];
   allowed.forEach(k => { if (req.body[k] !== undefined) job[k] = req.body[k]; });
   await job.save(); res.json({ job });
 }));
 router.delete('/:id', protect, allow('employer', 'admin'), wrap(async (req, res) => {
   const job = await Job.findById(req.params.id);
   if (!job) return res.status(404).json({ message: 'Job not found' });
+  if (job.external) return res.status(403).json({ message: 'External listings cannot be deleted here.' });
   if (req.user.role !== 'admin' && String(job.employer) !== String(req.user._id)) return res.status(403).json({ message: 'Not your job' });
   await job.deleteOne(); res.json({ message: 'Job deleted' });
 }));

@@ -6,14 +6,18 @@ const router = Router();
 router.use(protect, allow('admin'));
 router.get('/overview', wrap(async (req, res) => {
   const [users, jobs, applications, reports, recentJobs] = await Promise.all([
-    User.countDocuments(), Job.countDocuments(), Application.countDocuments(), Report.countDocuments({ status: 'open' }),
-    Job.find().sort({ createdAt: -1 }).limit(6).populate('employer', 'name')
+    User.countDocuments(), Job.countDocuments({ external: { $ne: true } }), Application.countDocuments(), Report.countDocuments({ status: 'open' }),
+    Job.find({ external: { $ne: true } }).sort({ createdAt: -1 }).limit(6).populate('employer', 'name')
   ]);
   res.json({ stats: { users, jobs, applications, openReports: reports }, recentJobs });
 }));
-router.get('/jobs', wrap(async (req, res) => res.json({ jobs: await Job.find().populate('employer','name email').sort({ createdAt: -1 }) })));
+router.get('/jobs', wrap(async (req, res) => res.json({ jobs: await Job.find({ external: { $ne: true } }).populate('employer','name email').sort({ createdAt: -1 }) })));
 router.patch('/jobs/:id/verify', wrap(async (req, res) => {
-  const job = await Job.findByIdAndUpdate(req.params.id, { verified: Boolean(req.body.verified) }, { new: true });
+  const job = await Job.findOneAndUpdate(
+    { _id: req.params.id, external: { $ne: true } },
+    { verified: Boolean(req.body.verified) },
+    { new: true }
+  );
   if (!job) return res.status(404).json({ message: 'Job not found' });
   res.json({ job });
 }));

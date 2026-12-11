@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowUpRight, Briefcase, Clock3, MapPin, Radio, RefreshCw, Search, SlidersHorizontal, TrendingUp } from 'lucide-react';
+import { Briefcase, Clock3, MapPin, Radio, RefreshCw, Search, SlidersHorizontal, TrendingUp } from 'lucide-react';
 import api from '../api';
 import JobCard from '../components/JobCard';
+import { useAuth } from '../context/AuthContext';
 
 const quickFilters = ['All roles', 'Remote', 'India', 'Engineering', 'Design', 'Product', 'Entry-Level'];
 const jobTypes = ['Full-time', 'Part-time', 'Contract', 'Internship', 'Temporary', 'Freelance'];
+const experienceLevels = ['Entry level', 'Mid level', 'Senior', 'No experience required'];
 const refreshIntervalMs = 10_000;
 
 function postedDate(job) {
@@ -37,11 +39,23 @@ function matchesSearch(job, query) {
 }
 
 export default function Jobs() {
+  const { user } = useAuth();
   const [marketJobs, setMarketJobs] = useState([]);
   const [localJobs, setLocalJobs] = useState([]);
+  const [searchedLocalJobs, setSearchedLocalJobs] = useState(null);
+  const [jobSearchError, setJobSearchError] = useState('');
+  const [searchingLocalJobs, setSearchingLocalJobs] = useState(false);
+  const [localSearchPage, setLocalSearchPage] = useState(1);
+  const [localSearchPages, setLocalSearchPages] = useState(1);
+  const [loadingMoreLocalJobs, setLoadingMoreLocalJobs] = useState(false);
   const [query, setQuery] = useState('');
   const [location, setLocation] = useState('');
   const [type, setType] = useState('');
+  const [experienceLevel, setExperienceLevel] = useState('');
+  const [salaryMinimum, setSalaryMinimum] = useState('');
+  const [salaryMaximum, setSalaryMaximum] = useState('');
+  const [savedJobIds, setSavedJobIds] = useState(() => new Set());
+  const [saveMessage, setSaveMessage] = useState('');
   const [quickFilter, setQuickFilter] = useState('All roles');
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
@@ -51,6 +65,16 @@ export default function Jobs() {
   const knownJobIds = useRef(null);
   const freshJobTimes = useRef(new Map());
   const requestInFlight = useRef(false);
+
+  useEffect(() => {
+    if (user?.role !== 'seeker') {
+      setSavedJobIds(new Set());
+      return;
+    }
+    api.get('/jobs/saved')
+      .then(response => setSavedJobIds(new Set(response.data.jobs.map(job => job._id))))
+      .catch(() => setSaveMessage('Sign in again to sync your saved jobs.'));
+  }, [user]);
 
   const load = useCallback(async ({ background = false } = {}) => {
     if (requestInFlight.current) return;
@@ -98,8 +122,56 @@ export default function Jobs() {
     return () => window.clearInterval(timer);
   }, [load]);
 
-  const allJobs = useMemo(() => [...marketJobs, ...localJobs]
-    .sort((a, b) => postedDate(b) - postedDate(a)), [marketJobs, localJobs]);
+  useEffect(() => {
+    const hasServerFilters = Boolean(
+      query.trim() || location.trim() || type || experienceLevel || salaryMinimum || salaryMaximum
+    );
+    if (!hasServerFilters) {
+      setSearchedLocalJobs(null);
+      setJobSearchError('');
+      setSearchingLocalJobs(false);
+      setLocalSearchPage(1);
+      setLocalSearchPages(1);
+      return undefined;
+    }
+
+    let active = true;
+    setSearchedLocalJobs([]);
+    setSearchingLocalJobs(true);
+    setLocalSearchPage(1);
+    setLocalSearchPages(1);
+    const timer = window.setTimeout(() => {
+      api.get('/jobs', {
+        params: {
+          q: query.trim() || undefined,
+          location: location.trim() || undefined,
+          type: type || undefined,
+          experienceLevel: experienceLevel || undefined,
+          salaryMin: salaryMinimum || undefined,
+          salaryMax: salaryMaximum || undefined
+        }
+      }).then(response => {
+        if (!active) return;
+        setSearchedLocalJobs(response.data.jobs);
+        setLocalSearchPage(1);
+        setLocalSearchPages(response.data.pages || 1);
+        setSearchingLocalJobs(false);
+        setJobSearchError('');
+      }).catch(error => {
+        if (!active) return;
+        setSearchedLocalJobs([]);
+        setSearchingLocalJobs(false);
+        setJobSearchError(error.response?.data?.message || 'TalentBridge job search is temporarily unavailable.');
+      });
+    }, 250);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [experienceLevel, location, query, salaryMaximum, salaryMinimum, type]);
+
+  const allJobs = useMemo(() => [...marketJobs, ...(searchedLocalJobs ?? localJobs)]
+    .sort((a, b) => postedDate(b) - postedDate(a)), [marketJobs, localJobs, searchedLocalJobs]);
 
   const filteredJobs = useMemo(() => {
     const queryText = query.trim().toLowerCase();
@@ -109,9 +181,12 @@ export default function Jobs() {
       return matchesSearch(job, queryText)
         && (!locationText || String(job.location || '').toLowerCase().includes(locationText))
         && (!type || jobType === type.toLowerCase())
+        && (!experienceLevel || String(job.experienceLevel || '').toLowerCase() === experienceLevel.toLowerCase())
+        && (!salaryMinimum || (Number(job.salaryMax || job.salaryMin) >= Number(salaryMinimum)))
+        && (!salaryMaximum || (Number(job.salaryMin || job.salaryMax) <= Number(salaryMaximum)))
         && matchesQuickFilter(job, quickFilter);
     });
-  }, [allJobs, location, query, quickFilter, type]);
+  }, [allJobs, experienceLevel, location, query, quickFilter, salaryMaximum, salaryMinimum, type]);
 
   const recommendations = useMemo(
     () => allJobs.filter(job => job.external).slice(0, 6),
@@ -127,7 +202,58 @@ export default function Jobs() {
     setQuery('');
     setLocation('');
     setType('');
+    setExperienceLevel('');
+    setSalaryMinimum('');
+    setSalaryMaximum('');
     setQuickFilter('All roles');
+  }
+
+  async function toggleSavedJob(jobId) {
+    if (user?.role !== 'seeker') {
+      setSaveMessage('Sign in as a job seeker to save jobs.');
+      return;
+    }
+    const wasSaved = savedJobIds.has(jobId);
+    try {
+      await api({
+        method: wasSaved ? 'delete' : 'post',
+        url: `/jobs/${jobId}/save`
+      });
+      setSavedJobIds(previous => {
+        const next = new Set(previous);
+        if (wasSaved) next.delete(jobId);
+        else next.add(jobId);
+        return next;
+      });
+      setSaveMessage(wasSaved ? 'Job removed from saved jobs.' : 'Job saved to your list.');
+    } catch (error) {
+      setSaveMessage(error.response?.data?.message || 'Could not update saved jobs.');
+    }
+  }
+
+  async function loadMoreLocalJobs() {
+    const nextPage = localSearchPage + 1;
+    setLoadingMoreLocalJobs(true);
+    setJobSearchError('');
+    try {
+      const { data } = await api.get('/jobs', {
+        params: {
+          q: query.trim() || undefined,
+          location: location.trim() || undefined,
+          type: type || undefined,
+          experienceLevel: experienceLevel || undefined,
+          salaryMin: salaryMinimum || undefined,
+          salaryMax: salaryMaximum || undefined,
+          page: nextPage
+        }
+      });
+      setSearchedLocalJobs(current => [...(current || []), ...data.jobs]);
+      setLocalSearchPage(nextPage);
+    } catch (error) {
+      setJobSearchError(error.response?.data?.message || 'Could not load more matching jobs.');
+    } finally {
+      setLoadingMoreLocalJobs(false);
+    }
   }
 
   return (
@@ -151,8 +277,29 @@ export default function Jobs() {
           <option value="">All job types</option>
           {jobTypes.map(jobType => <option key={jobType} value={jobType}>{jobType}</option>)}
         </select>
+        <select value={experienceLevel} onChange={event => setExperienceLevel(event.target.value)} aria-label="Filter by experience level">
+          <option value="">All experience levels</option>
+          {experienceLevels.map(level => <option key={level} value={level}>{level}</option>)}
+        </select>
+        <input
+          type="number"
+          min="0"
+          value={salaryMinimum}
+          onChange={event => setSalaryMinimum(event.target.value)}
+          placeholder="Min salary"
+          aria-label="Minimum salary"
+        />
+        <input
+          type="number"
+          min="0"
+          value={salaryMaximum}
+          onChange={event => setSalaryMaximum(event.target.value)}
+          placeholder="Max salary"
+          aria-label="Maximum salary"
+        />
         <button className="btn btn-primary" type="submit"><SlidersHorizontal size={17} /> Search jobs</button>
       </form>
+      {saveMessage && <div className="notice" role="status">{saveMessage}</div>}
 
       <div className="jobs-filter-row" aria-label="Quick filters">
         <span>Quick filters</span>
@@ -180,9 +327,9 @@ export default function Jobs() {
           </div>
         </div>
         <div className="jobs-source-links">
-          <a href="https://remoteok.com/" target="_blank" rel="noopener" className="jobs-source-link">Source: Remote OK <ArrowUpRight size={16} /></a>
-          <a href="https://remotive.com/remote-jobs" target="_blank" rel="noopener" className="jobs-source-link">Source: Remotive <ArrowUpRight size={16} /></a>
-          <a href="https://himalayas.app/jobs" target="_blank" rel="noopener" className="jobs-source-link">Source: Himalayas <ArrowUpRight size={16} /></a>
+          <span className="jobs-source-link">Source: Remote OK</span>
+          <span className="jobs-source-link">Source: Remotive</span>
+          <span className="jobs-source-link">Source: Himalayas</span>
         </div>
       </section>
 
@@ -220,9 +367,17 @@ export default function Jobs() {
 
       {filteredJobs.length > 0 ? (
         <div className="job-grid jobs-live-grid">
-          {filteredJobs.map(job => <JobCard key={job._id} job={job} isNew={newJobIds.includes(job._id)} />)}
+          {filteredJobs.map(job => (
+            <JobCard
+              key={job._id}
+              job={job}
+              isNew={newJobIds.includes(job._id)}
+              isSaved={savedJobIds.has(job._id)}
+              onToggleSaved={toggleSavedJob}
+            />
+          ))}
         </div>
-      ) : loading ? (
+      ) : loading || searchingLocalJobs ? (
         <div className="jobs-feed-empty"><RefreshCw size={18} className="jobs-loading-icon" /> Connecting to current openings…</div>
       ) : allJobs.length ? (
         <div className="jobs-no-results">
@@ -238,7 +393,14 @@ export default function Jobs() {
                 <div><div className="eyebrow dark">TRENDING FROM LIVE SOURCES</div><h2>Recommended real-world roles</h2></div>
               </div>
               <div className="job-grid jobs-live-grid">
-                {recommendations.map(job => <JobCard key={`recommended-${job._id}`} job={job} />)}
+                {recommendations.map(job => (
+                  <JobCard
+                    key={`recommended-${job._id}`}
+                    job={job}
+                    isSaved={savedJobIds.has(job._id)}
+                    onToggleSaved={toggleSavedJob}
+                  />
+                ))}
               </div>
             </section>
           )}
@@ -247,6 +409,14 @@ export default function Jobs() {
         <div className="jobs-feed-empty">
           <span>{feedWarning || 'No current listings were returned by the live job source.'}</span>
           <button type="button" className="btn btn-outline btn-small" onClick={() => load()}>Refresh feed</button>
+        </div>
+      )}
+      {jobSearchError && <div className="jobs-error" role="alert">{jobSearchError}</div>}
+      {searchedLocalJobs !== null && localSearchPage < localSearchPages && (
+        <div className="jobs-load-more">
+          <button type="button" className="btn btn-outline" onClick={loadMoreLocalJobs} disabled={loadingMoreLocalJobs}>
+            {loadingMoreLocalJobs ? 'Loading…' : 'Load more TalentBridge jobs'}
+          </button>
         </div>
       )}
     </section>
