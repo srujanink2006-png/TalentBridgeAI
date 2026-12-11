@@ -1,0 +1,112 @@
+# Deploying TalentBridge AI
+
+## 1. Run locally
+
+### Requirements
+- Node.js 20 or newer
+- MongoDB running locally or a MongoDB Atlas connection
+
+### Backend
+```powershell
+cd backend
+Copy-Item .env.example .env
+npm install
+npm start
+```
+
+Set `MONGODB_URI` and `JWT_SECRET` in `backend/.env`. The API starts at `http://localhost:5000`; verify `http://localhost:5000/api/health`.
+
+### Frontend
+```powershell
+cd frontend
+Copy-Item .env.example .env
+npm install
+npm run dev
+```
+
+Open `http://localhost:5173`. `frontend/.env` can use `VITE_API_URL=http://localhost:5000/api`.
+
+## 2. Create MongoDB Atlas
+
+1. Create a free Atlas cluster.
+2. Add a database user with read/write access.
+3. Allow network access for `0.0.0.0/0` only during initial setup, or add Render's outbound IP policy if your Atlas plan supports fixed IP allowlisting.
+4. Use **Database > Connect > Drivers** and copy the connection string.
+5. Replace `<username>`, `<password>`, and database name:
+   `mongodb+srv://<username>:<password>@<cluster>/talentbridge_ai?retryWrites=true&w=majority`
+6. URL-encode special characters in the username or password.
+
+## 3. Deploy the backend on Render
+
+1. Push the project to GitHub.
+2. In Render, create a **Web Service** from the repository.
+3. Use:
+   - Root directory: `backend`
+   - Build command: `npm install`
+   - Start command: `npm start`
+   - Health check path: `/api/health`
+4. Add these environment variables:
+   - `NODE_ENV=production`
+   - `MONGODB_URI=<your Atlas connection string>`
+   - `JWT_SECRET=<a long random secret>`
+   - `CLIENT_URL=https://<your-vercel-domain>.vercel.app`
+   - `OPENAI_API_KEY=<optional>`
+   - `OPENAI_MODEL=gpt-4.1-mini`
+   - `MAX_FILE_SIZE_MB=5`
+5. Deploy and test `https://<render-service>.onrender.com/api/health`.
+
+Generate `JWT_SECRET` with:
+```powershell
+node -e "console.log(require('crypto').randomBytes(48).toString('base64'))"
+```
+
+The backend `/uploads` directory is local disk and may be lost when Render restarts or redeploys. For durable resume storage, use S3 or Cloudinary in the future.
+
+## 4. Deploy the frontend on Vercel
+
+1. Import the same GitHub repository in Vercel.
+2. Set Root Directory to `frontend`.
+3. Vercel should detect Vite. Use:
+   - Build command: `npm run build`
+   - Output directory: `dist`
+4. Add:
+   - `VITE_API_URL=https://<render-service>.onrender.com/api`
+5. Deploy.
+6. Add the resulting Vercel URL to Render's `CLIENT_URL`.
+
+`frontend/vercel.json` rewrites React Router paths to `index.html`.
+
+## 5. Connect and test
+
+1. Redeploy the backend after changing `CLIENT_URL`.
+2. Redeploy the frontend after changing `VITE_API_URL`.
+3. Open the Vercel site.
+4. Register a seeker account and an employer account.
+5. Confirm login, profile update, resume upload, job posting, application submission, notifications, and AI fallback features.
+6. Promote a test account to `admin` only from MongoDB:
+```javascript
+db.users.updateOne(
+  { email: "admin@example.com" },
+  { $set: { role: "admin" } }
+)
+```
+
+## 6. Common deployment errors
+
+### Backend exits immediately
+Check `MONGODB_URI`, database credentials, Atlas network access, and `JWT_SECRET`.
+
+### CORS error
+Set `CLIENT_URL` to the exact Vercel origin without a trailing slash. Multiple origins may be comma-separated.
+
+### Frontend calls localhost
+Set `VITE_API_URL` in Vercel, then redeploy. A normal Vite build does not read local `.env` values from an existing deployment.
+
+### Resume upload works but text is empty
+PDF and DOCX text extraction requires a readable resume. Legacy `.doc` files are accepted by the uploader, but text extraction requires conversion or a legacy-document extraction service.
+
+### 401 after deployment
+Ensure the same `JWT_SECRET` remains configured and redeploying did not change it. Existing tokens become invalid when `JWT_SECRET` changes.
+
+### MongoDB timeout
+Verify Atlas network access, connection-string password escaping, cluster status, and the database username.
