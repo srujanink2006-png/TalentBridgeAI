@@ -522,6 +522,10 @@ router.get('/saved', protect, allow('seeker'), wrap(async (req, res) => {
 router.post('/', protect, allow('employer', 'admin'), [
   body('title').trim().isLength({ min: 3, max: 160 }),
   body('description').trim().isLength({ min: 20, max: 20000 }),
+  body('requiredSkills').optional().isArray({ max: 50 }),
+  body('requiredSkills.*').optional().isString().trim().isLength({ max: 80 }),
+  body('preferredSkills').optional().isArray({ max: 50 }),
+  body('preferredSkills.*').optional().isString().trim().isLength({ max: 80 }),
   body('type').optional().isIn(['Full-time', 'Part-time', 'Contract', 'Internship', 'Temporary']),
   body('workplace').optional().isIn(['Remote', 'Hybrid', 'On-site'])
 ], wrap(async (req, res) => {
@@ -556,7 +560,7 @@ router.put('/:id', protect, allow('employer', 'admin'), wrap(async (req, res) =>
   if (!job) return res.status(404).json({ message: 'Job not found' });
   if (job.external) return res.status(403).json({ message: 'External listings cannot be edited here.' });
   if (req.user.role !== 'admin' && String(job.employer) !== String(req.user._id)) return res.status(403).json({ message: 'Not your job' });
-  const allowed = ['title','description','requirements','responsibilities','skills','location','type','workplace','salaryMin','salaryMax','currency','category','experienceLevel','status','applicationDeadline'];
+  const allowed = ['title','description','requirements','responsibilities','skills','requiredSkills','preferredSkills','location','type','workplace','salaryMin','salaryMax','currency','category','experienceLevel','status','applicationDeadline'];
   allowed.forEach(k => { if (req.body[k] !== undefined) job[k] = req.body[k]; });
   await job.save(); res.json({ job });
 }));

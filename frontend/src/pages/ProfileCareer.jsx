@@ -24,7 +24,7 @@ export function Career() {
     } catch (error) {
       const message = error.response?.data?.message || 'Could not reach the AI service.';
       setError(/AI is not configured/i.test(message)
-        ? 'AI is not configured. Add your valid OPENAI_API_KEY to backend/.env, then restart the backend.'
+        ? 'AI services are unavailable right now. Please try again later.'
         : message);
     } finally {
       setBusy(false);

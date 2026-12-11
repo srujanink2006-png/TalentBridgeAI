@@ -1,4 +1,4 @@
-const skillSignals = [
+export const skillSignals = [
   ['JavaScript', /\bjavascript\b|\bjs\b/i],
   ['TypeScript', /\btypescript\b/i],
   ['React', /\breact(?:\.js)?\b/i],
@@ -30,12 +30,17 @@ function list(items) {
   return items.length ? items.map(item => `- ${item}`).join('\n') : '- No matching text signals found.';
 }
 
+export function extractRecognizedSkills(text) {
+  const resumeText = typeof text === 'string' ? text : '';
+  return skillSignals
+    .filter(([, pattern]) => pattern.test(resumeText))
+    .map(([skill]) => skill);
+}
+
 export function buildResumeReview(resumeText) {
   const text = typeof resumeText === 'string' ? resumeText.slice(0, 30_000) : '';
   const normalized = text.replace(/\s+/g, ' ');
-  const skills = skillSignals
-    .filter(([, pattern]) => pattern.test(normalized))
-    .map(([skill]) => skill);
+  const skills = extractRecognizedSkills(normalized);
   const sectionSignals = [
     ['Work or experience section', /\b(?:work|professional|employment)\s+experience\b|\bexperience\b/i],
     ['Projects section', /\bprojects?\b/i],

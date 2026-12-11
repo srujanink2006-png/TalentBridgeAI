@@ -20,4 +20,23 @@ api.interceptors.response.use(
     return Promise.reject(error);
   }
 );
+
+export async function downloadResume({ candidateId, applicationId } = {}) {
+  const endpoint = candidateId
+    ? `/profile/resume-file/${encodeURIComponent(candidateId)}`
+    : '/profile/resume-file';
+  const query = applicationId ? `?applicationId=${encodeURIComponent(applicationId)}` : '';
+  const response = await api.get(`${endpoint}${query}`, { responseType: 'blob' });
+  const disposition = response.headers['content-disposition'] || '';
+  const filename = disposition.match(/filename="?([^";]+)"?/i)?.[1] || 'resume';
+  const objectUrl = URL.createObjectURL(response.data);
+  const link = document.createElement('a');
+  link.href = objectUrl;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+}
+
 export default api;

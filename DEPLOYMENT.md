@@ -53,6 +53,7 @@ Open `http://localhost:5173`. `frontend/.env` can use `VITE_API_URL=http://local
    - `OPENAI_API_KEY=<optional>`
    - `OPENAI_MODEL=gpt-4.1-mini`
    - `MAX_FILE_SIZE_MB=5`
+   - `RESUME_STORAGE_DIR=/var/data/talentbridge-resumes`
 5. Deploy and test `https://<render-service>.onrender.com/api/health`.
 
 Generate `JWT_SECRET` with:
@@ -60,7 +61,18 @@ Generate `JWT_SECRET` with:
 node -e "console.log(require('crypto').randomBytes(48).toString('base64'))"
 ```
 
-The backend `/uploads` directory is local disk and may be lost when Render restarts or redeploys. For durable resume storage, use S3 or Cloudinary in the future.
+### Persistent resume storage on Render
+
+Resume files are stored outside the database. Configure a Render Persistent Disk so files survive service restarts and redeployments:
+
+1. In the Render web service, add a Persistent Disk and set its mount path to `/var/data`.
+2. Set `RESUME_STORAGE_DIR=/var/data/talentbridge-resumes` in the service environment.
+3. Keep the disk attached to the same service; do not change its mount path without moving the files.
+4. Deploy and verify an authenticated resume upload and download.
+
+The backend fails to start in production if `RESUME_STORAGE_DIR` is missing or not an absolute path, rather than silently saving files to ephemeral storage. Local development uses `backend/uploads` by default; `RESUME_STORAGE_DIR=./uploads` in `.env` is optional.
+
+Existing resume files on an earlier ephemeral Render filesystem will not be available after that instance is replaced. Candidates whose files are missing must upload them again. If the old instance is still running and its files need to be retained, copy them to the persistent disk before replacing that instance.
 
 ## 4. Deploy the frontend on Vercel
 
@@ -103,7 +115,7 @@ Set `CLIENT_URL` to the exact Vercel origin without a trailing slash. Multiple o
 Set `VITE_API_URL` in Vercel, then redeploy. A normal Vite build does not read local `.env` values from an existing deployment.
 
 ### Resume upload works but text is empty
-PDF and DOCX text extraction requires a readable resume. Legacy `.doc` files are accepted by the uploader, but text extraction requires conversion or a legacy-document extraction service.
+PDF and DOCX text extraction requires a readable, text-based resume. Scanned PDFs without selectable text and legacy `.doc` files are not supported; convert them to PDF or DOCX before uploading.
 
 ### 401 after deployment
 Ensure the same `JWT_SECRET` remains configured and redeploying did not change it. Existing tokens become invalid when `JWT_SECRET` changes.

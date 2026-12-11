@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Briefcase, CalendarClock, Search } from 'lucide-react';
-import api, { apiOrigin } from '../api';
+import api, { downloadResume } from '../api';
 
 const statusLabels = {
   applied: 'Applied',
@@ -169,6 +169,15 @@ export function ApplicationDetails() {
     }
   }
 
+  async function viewResume() {
+    setError('');
+    try {
+      await downloadResume({ applicationId: id });
+    } catch {
+      setError('Could not securely download your submitted resume.');
+    }
+  }
+
   if (loading) return <section className="page-wrap"><div className="loading">Loading application…</div></section>;
   if (!application) return <section className="page-wrap"><div className="alert" role="alert">{error || 'Application not found.'}</div><button className="btn btn-outline" onClick={() => navigate('/applications')}>Back to applications</button></section>;
 
@@ -230,7 +239,7 @@ export function ApplicationDetails() {
             <div><dt>Experience</dt><dd>{profile.experience || '—'}</dd></div>
             <div><dt>Skills</dt><dd>{profile.skills?.join(', ') || '—'}</dd></div>
           </dl>
-          {application.resumeUrl && <a className="text-link" href={`${apiOrigin}${application.resumeUrl}`} target="_blank" rel="noreferrer">View submitted resume</a>}
+          {application.resumeUrl && <button className="text-link" type="button" onClick={viewResume}>Download submitted resume</button>}
           {application.coverLetter && <><h3>Cover letter</h3><p className="application-cover-letter">{application.coverLetter}</p></>}
         </div>
       </div>

@@ -7,9 +7,9 @@ export default function Layout({ children }) {
   const links = user ? (user.role === 'employer' ? [['/employer','Dashboard'],['/post-job','Post a job'],['/jobs','Explore talent jobs']] : user.role === 'admin' ? [['/admin','Admin console'],['/jobs','Browse jobs']] : [['/dashboard','My dashboard'],['/jobs','Explore jobs'],['/career','Career AI']]) : [['/jobs','Find jobs']];
   const workspaceLinks = user?.role === 'employer'
     ? [['/employer', 'Overview', LayoutDashboard], ['/post-job', 'Post a role', BriefcaseBusiness], ['/jobs', 'Browse jobs', BriefcaseBusiness]]
-    : [['/dashboard', 'Overview', LayoutDashboard], ['/applications', 'My applications', BriefcaseBusiness], ['/saved-jobs', 'Saved jobs', BriefcaseBusiness], ['/jobs', 'Explore jobs', BriefcaseBusiness], ['/profile', 'My profile', UserRound], ['/career', 'Career AI', Sparkles]];
+    : [['/dashboard', 'Overview', LayoutDashboard], ['/jobs', 'Find jobs', BriefcaseBusiness], ['/applications', 'My applications', BriefcaseBusiness], ['/resume-analyzer', 'AI Resume Analyzer', Sparkles], ['/saved-jobs', 'Saved jobs', BriefcaseBusiness], ['/profile', 'My profile', UserRound], ['/career', 'Career AI', Sparkles]];
   const showWorkspaceSidebar = user && ['seeker', 'employer'].includes(user.role)
-    && /^\/(dashboard|applications|saved-jobs|employer|post-job|profile|career)(\/|$)/.test(location.pathname);
+    && /^\/(dashboard|applications|resume-analyzer|saved-jobs|employer|post-job|profile|career)(\/|$)/.test(location.pathname);
   if (location.pathname === '/') return children;
   return <div className="app-shell">
     <header className="topbar"><Link to="/home" className="brand"><span className="brand-mark"><Sparkles size={19}/></span><span>talent<span className="brand-accent">bridge</span><small>AI CAREER NETWORK</small></span></Link>

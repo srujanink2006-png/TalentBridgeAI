@@ -8,7 +8,8 @@ const userSchema = new mongoose.Schema({
   avatar: String, headline: String, location: String, phone: String,
   skills: [String], experience: String, education: String,
   companyName: String, companyWebsite: String, companyVerified: { type: Boolean, default: false },
-  resumeUrl: String, resumeText: String,
+  resumeUrl: String, resumeText: String, resumeFilename: String, resumeSize: Number,
+  resumeAnalysisLastRequestedAt: { type: Date, select: false },
   savedJobs: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Job' }],
   createdAt: { type: Date, default: Date.now }
 }, { timestamps: true });
@@ -26,6 +27,7 @@ const jobSchema = new mongoose.Schema({
     required() { return !this.external; }
   },
   requirements: [String], responsibilities: [String], skills: [String],
+  requiredSkills: [String], preferredSkills: [String],
   companyLogo: String,
   location: { type: String, default: 'Remote' },
   type: {
@@ -109,6 +111,7 @@ const resumeAnalysisSchema = new mongoose.Schema({
   user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, unique: true },
   resumeHash: { type: String, required: true },
   result: { type: String, required: true },
+  report: mongoose.Schema.Types.Mixed,
   mode: { type: String, enum: ['openai', 'built-in'], required: true }
 }, { timestamps: true });
 

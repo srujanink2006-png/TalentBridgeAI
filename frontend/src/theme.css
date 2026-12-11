@@ -1632,6 +1632,356 @@ body {
   to { transform: rotate(360deg); }
 }
 
+.resume-analyzer-page {
+  display: grid;
+  align-content: start;
+  gap: 24px;
+}
+
+.resume-analyzer-page > .page-heading {
+  margin-bottom: 0;
+}
+
+.resume-upload-panel {
+  padding: 26px;
+}
+
+.resume-upload-heading,
+.resume-file-card,
+.resume-match-header,
+.resume-section-heading,
+.resume-upload-actions,
+.resume-match-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.resume-upload-heading {
+  margin-bottom: 18px;
+}
+
+.resume-icon {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  flex: 0 0 44px;
+  place-items: center;
+  border-radius: 13px;
+  color: #7057d8;
+  background: #eeeaff;
+}
+
+.resume-upload-heading h2,
+.resume-info-card h3,
+.resume-summary-card h3,
+.resume-match-card h3 {
+  margin: 0;
+  font: 800 17px Manrope;
+}
+
+.resume-upload-heading p {
+  margin: 5px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.resume-file-card {
+  padding: 13px 15px;
+  border: 1px solid #e8e6f0;
+  border-radius: 11px;
+  color: #6b56c7;
+  background: #fcfbff;
+}
+
+.resume-file-card > div {
+  display: grid;
+  flex: 1;
+  gap: 4px;
+  min-width: 0;
+}
+
+.resume-file-card b {
+  overflow: hidden;
+  color: var(--ink);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.resume-file-card small {
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.resume-ready-icon {
+  color: #26966e;
+}
+
+.resume-upload-actions {
+  flex-wrap: wrap;
+  margin-top: 17px;
+}
+
+.resume-picker {
+  cursor: pointer;
+}
+
+.resume-picker input {
+  display: none;
+}
+
+.resume-remove {
+  margin-left: auto;
+}
+
+.resume-progress {
+  display: grid;
+  gap: 8px;
+  margin-top: 16px;
+  color: #6d59c4;
+  font-size: 11px;
+}
+
+.resume-progress > div {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 99px;
+  background: #eeeaf9;
+}
+
+.resume-progress i {
+  display: block;
+  width: 40%;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #7357e8, #54c3a0);
+  animation: resume-progress 1.4s ease-in-out infinite alternate;
+}
+
+.resume-analysis-section,
+.resume-matches-section {
+  display: grid;
+  gap: 15px;
+}
+
+.resume-section-heading {
+  justify-content: space-between;
+  margin-bottom: 1px;
+}
+
+.resume-section-heading h2 {
+  margin: 6px 0 0;
+  font: 800 22px Manrope;
+}
+
+.resume-summary-card {
+  padding: 22px;
+}
+
+.resume-summary-card p,
+.resume-info-card p,
+.resume-info-card li,
+.resume-requirements li {
+  color: #6e7286;
+  font-size: 11px;
+  line-height: 1.8;
+}
+
+.resume-summary-card p {
+  margin: 10px 0 0;
+}
+
+.resume-facts-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 13px;
+}
+
+.resume-info-card {
+  min-width: 0;
+  padding: 19px;
+}
+
+.resume-info-card ul,
+.resume-requirements ul {
+  margin: 10px 0 0;
+  padding-left: 18px;
+}
+
+.resume-info-card li + li,
+.resume-requirements li + li {
+  margin-top: 5px;
+}
+
+.resume-info-card .muted-copy {
+  margin: 10px 0 0;
+}
+
+.resume-facts-list {
+  display: grid;
+  gap: 10px;
+  margin: 14px 0 0;
+}
+
+.resume-facts-list div {
+  display: grid;
+  grid-template-columns: 90px minmax(0, 1fr);
+  gap: 10px;
+}
+
+.resume-facts-list dt {
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.resume-facts-list dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+  font-size: 10px;
+}
+
+.resume-match-disclaimer {
+  margin-top: 0;
+}
+
+.resume-match-list {
+  display: grid;
+  gap: 14px;
+}
+
+.resume-match-card {
+  display: grid;
+  gap: 15px;
+  padding: 22px;
+}
+
+.resume-match-header {
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+.resume-match-header h3 {
+  margin-top: 5px;
+}
+
+.resume-match-header p {
+  margin: 7px 0 0;
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.resume-match-score {
+  display: grid;
+  min-width: 92px;
+  gap: 4px;
+  justify-items: center;
+  padding: 11px 9px;
+  border-radius: 12px;
+  color: #4a9078;
+  background: #e9f8f1;
+}
+
+.resume-match-score b {
+  font: 800 20px Manrope;
+}
+
+.resume-match-score span {
+  font-size: 9px;
+  font-weight: 800;
+  text-align: center;
+}
+
+.resume-match-good-match {
+  color: #9a7736;
+  background: #fff5e6;
+}
+
+.resume-match-partial-match {
+  color: #7a64b9;
+  background: #f2efff;
+}
+
+.resume-match-low-match {
+  color: #a35353;
+  background: #fff0ef;
+}
+
+.resume-match-explanation {
+  margin: 0;
+  color: #666b80;
+  font-size: 11px;
+  line-height: 1.7;
+}
+
+.resume-match-facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 13px;
+}
+
+.resume-match-facts > div {
+  min-width: 0;
+  padding: 12px;
+  border-radius: 10px;
+  background: #faf9fd;
+}
+
+.resume-match-facts > div > b {
+  display: block;
+  margin-bottom: 8px;
+  color: #45495d;
+  font-size: 10px;
+}
+
+.resume-match-facts p {
+  margin: 0;
+  color: #72768a;
+  font-size: 10px;
+  line-height: 1.6;
+}
+
+.resume-requirements {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+
+.resume-requirements summary {
+  color: #6047ce;
+  cursor: pointer;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.resume-requirement-description {
+  color: #6e7286;
+  font-size: 11px;
+  line-height: 1.8;
+  white-space: pre-wrap;
+}
+
+.resume-requirements small {
+  color: var(--muted);
+  font-size: 9px;
+}
+
+.resume-match-actions {
+  justify-content: flex-end;
+}
+
+button.text-link {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+@keyframes resume-progress {
+  from { transform: translateX(-10%); }
+  to { transform: translateX(160%); }
+}
+
 @media (max-width: 760px) {
   .jobs-page {
     padding-top: 40px;
@@ -1650,6 +2000,10 @@ body {
     align-items: flex-start;
     flex-direction: column;
     gap: 11px;
+  }
+
+  .resume-facts-grid {
+    grid-template-columns: 1fr;
   }
 }
 
@@ -1680,5 +2034,47 @@ body {
   .jobs-error {
     align-items: flex-start;
     flex-direction: column;
+  }
+
+  .resume-upload-panel,
+  .resume-summary-card,
+  .resume-info-card,
+  .resume-match-card {
+    padding: 16px;
+  }
+
+  .resume-upload-actions {
+    align-items: stretch;
+  }
+
+  .resume-upload-actions > * {
+    flex: 1 1 100%;
+    justify-content: center;
+  }
+
+  .resume-remove {
+    margin-left: 0;
+  }
+
+  .resume-match-header {
+    align-items: flex-start;
+    flex-direction: column-reverse;
+  }
+
+  .resume-match-score {
+    grid-template-columns: auto auto;
+    align-items: center;
+  }
+
+  .resume-match-facts {
+    grid-template-columns: 1fr;
+  }
+
+  .resume-match-actions {
+    justify-content: stretch;
+  }
+
+  .resume-match-actions > .btn {
+    flex: 1;
   }
 }

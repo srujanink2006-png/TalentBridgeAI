@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ArrowUpRight, Briefcase, CalendarClock, Plus, Search, Users } from 'lucide-react';
-import api, { apiOrigin } from '../api';
+import api, { downloadResume } from '../api';
 
 const recruiterStatuses = [
   ['under_review', 'Under review'],
@@ -104,7 +104,7 @@ export function Employer() {
 export function PostJob() {
   const [form, setForm] = useState({
     title: '', description: '', company: '', location: 'Remote', type: 'Full-time',
-    workplace: 'Remote', skills: '', requirements: '', responsibilities: '',
+    workplace: 'Remote', skills: '', preferredSkills: '', requirements: '', responsibilities: '',
     experienceLevel: 'Entry level', salaryMin: '', salaryMax: ''
   });
   const [message, setMessage] = useState('');
@@ -121,9 +121,12 @@ export function PostJob() {
     setMessage('');
     setBusy(true);
     try {
+      const requiredSkills = form.skills.split(',').map(skill => skill.trim()).filter(Boolean);
       await api.post('/jobs', {
         ...form,
-        skills: form.skills.split(',').map(skill => skill.trim()).filter(Boolean),
+        skills: requiredSkills,
+        requiredSkills,
+        preferredSkills: form.preferredSkills.split(',').map(skill => skill.trim()).filter(Boolean),
         requirements: form.requirements.split('\n').map(item => item.trim()).filter(Boolean),
         responsibilities: form.responsibilities.split('\n').map(item => item.trim()).filter(Boolean),
         salaryMin: Number(form.salaryMin) || undefined,
@@ -145,7 +148,8 @@ export function PostJob() {
         <label>Company name<input name="company" value={form.company} onChange={change} required placeholder="Your company" /></label>
         <label>Job description<textarea name="description" value={form.description} onChange={change} rows="6" required minLength="20" maxLength="20000" placeholder="Describe the role, impact and team…" /></label>
         <label>Responsibilities (one per line)<textarea name="responsibilities" value={form.responsibilities} onChange={change} rows="4" placeholder="What the person will own and deliver…" /></label>
-        <label>Skills (comma separated)<input name="skills" value={form.skills} onChange={change} placeholder="React, communication, Figma" /></label>
+        <label>Required skills (comma separated)<input name="skills" value={form.skills} onChange={change} placeholder="React, communication, Figma" /></label>
+        <label>Preferred skills (comma separated)<input name="preferredSkills" value={form.preferredSkills} onChange={change} placeholder="Additional helpful skills" /></label>
         <label>Requirements (one per line)<textarea name="requirements" value={form.requirements} onChange={change} rows="4" placeholder="What candidates should bring…" /></label>
         <div className="form-grid">
           <label>Location<input name="location" value={form.location} onChange={change} /></label>
@@ -267,7 +271,25 @@ export function Applicants() {
                   <div><dt>Experience</dt><dd>{profile.experience || application.candidate?.experience || '—'}</dd></div>
                   <div><dt>Skills</dt><dd>{profile.skills?.join(', ') || application.candidate?.skills?.join(', ') || '—'}</dd></div>
                 </dl>
-                {resumeUrl && <a className="text-link" href={`${apiOrigin}${resumeUrl}`} target="_blank" rel="noreferrer">View resume</a>}
+                {resumeUrl && (
+                  <button
+                    className="text-link"
+                    type="button"
+                    onClick={async () => {
+                      setError('');
+                      try {
+                        await downloadResume({
+                          candidateId: String(application.candidate?._id),
+                          applicationId: application._id
+                        });
+                      } catch {
+                        setError('Could not securely download this applicant resume.');
+                      }
+                    }}
+                  >
+                    Download resume
+                  </button>
+                )}
                 {application.coverLetter && <div className="application-review-block"><small>Cover letter</small><p>{application.coverLetter}</p></div>}
                 <div className="recruiter-update-grid">
                   <label>Application status

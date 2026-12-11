@@ -75,6 +75,7 @@ export default function Dashboard() {
           <p>Your next opportunity can start with one small step.</p>
         </div>
         <div className="welcome-actions">
+          <Link className="btn btn-outline" to="/resume-analyzer"><Sparkles size={16} /> AI Resume Analyzer</Link>
           <Link className="btn btn-outline" to="/applications">My applications <ArrowUpRight size={17} /></Link>
           <Link className="btn btn-primary" to="/jobs">Explore jobs <ArrowUpRight size={17} /></Link>
         </div>
