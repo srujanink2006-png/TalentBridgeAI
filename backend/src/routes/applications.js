@@ -8,19 +8,33 @@ const router = Router();
 const recruiterStatuses = ['under_review', 'shortlisted', 'interview_scheduled', 'selected', 'rejected'];
 const finalStatuses = ['selected', 'rejected', 'withdrawn'];
 
-function applicationProfile(user) {
+function applicationProfile(user, submittedProfile = {}) {
+  if (!submittedProfile || typeof submittedProfile !== 'object' || Array.isArray(submittedProfile)) {
+    submittedProfile = {};
+  }
   return {
-    name: user.name,
-    email: user.email,
-    phone: user.phone || '',
-    location: user.location || '',
-    education: user.education || '',
-    experience: user.experience || '',
-    skills: Array.isArray(user.skills) ? user.skills : []
+    name: typeof submittedProfile.name === 'string' ? submittedProfile.name.trim() : user.name,
+    email: typeof submittedProfile.email === 'string' ? submittedProfile.email.trim().toLowerCase() : user.email,
+    phone: typeof submittedProfile.phone === 'string' ? submittedProfile.phone.trim() : user.phone || '',
+    location: typeof submittedProfile.location === 'string' ? submittedProfile.location.trim() : user.location || '',
+    education: typeof submittedProfile.education === 'string' ? submittedProfile.education.trim() : user.education || '',
+    experience: typeof submittedProfile.experience === 'string' ? submittedProfile.experience.trim() : user.experience || '',
+    skills: Array.isArray(submittedProfile.skills)
+      ? [...new Set(submittedProfile.skills.map(skill => skill.trim()).filter(Boolean))]
+      : Array.isArray(user.skills) ? user.skills : []
   };
 }
 
 router.post('/:jobId', protect, allow('seeker'), [
+  body('profile').optional().isObject(),
+  body('profile.name').optional().isString().trim().isLength({ min: 1, max: 160 }),
+  body('profile.email').optional().isEmail().normalizeEmail(),
+  body('profile.phone').optional().isString().trim().isLength({ max: 40 }),
+  body('profile.location').optional().isString().trim().isLength({ max: 160 }),
+  body('profile.education').optional().isString().trim().isLength({ max: 500 }),
+  body('profile.experience').optional().isString().trim().isLength({ max: 2000 }),
+  body('profile.skills').optional().isArray({ max: 50 }),
+  body('profile.skills.*').optional().isString().trim().isLength({ max: 80 }),
   body('coverLetter').optional().isString().isLength({ max: 3000 }),
   body('resumeUrl').optional().isString().isLength({ max: 500 })
 ], wrap(async (req, res) => {
@@ -39,7 +53,7 @@ router.post('/:jobId', protect, allow('seeker'), [
       job: job._id,
       candidate: req.user._id,
       coverLetter: typeof req.body.coverLetter === 'string' ? req.body.coverLetter.trim() : '',
-      profileSnapshot: applicationProfile(req.user),
+      profileSnapshot: applicationProfile(req.user, req.body.profile),
       resumeUrl: req.user.resumeUrl || '',
       deliveryStatus: job.external ? 'external_tracking_only' : 'platform_recruiter',
       status: 'applied',

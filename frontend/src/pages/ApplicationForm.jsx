@@ -66,6 +66,10 @@ export default function ApplicationForm() {
     setError('');
     try {
       const response = await api.post(`/applications/${id}`, {
+        profile: {
+          ...profile,
+          email: profile.email || user?.email || ''
+        },
         coverLetter,
         resumeUrl
       });
@@ -88,7 +92,7 @@ export default function ApplicationForm() {
       <section className="page-wrap narrow">
         <div className="panel application-success">
           <CheckCircle2 size={46} />
-          <div className="eyebrow dark">{trackingOnly ? 'APPLICATION RECORDED' : 'APPLICATION RECEIVED'}</div>
+          <div className="eyebrow dark">{trackingOnly ? 'APPLICATION RECORD SAVED' : 'APPLICATION SUBMITTED SUCCESSFULLY'}</div>
           <h1>{trackingOnly ? <>Your application is <em>tracked.</em></> : <>Your next step is <em>in motion.</em></>}</h1>
           <p>{trackingOnly
             ? <>Your application record for <b>{job.title}</b> at {job.company} was saved in TalentBridge. It was not sent to {job.source || 'the external employer'}.</>
@@ -101,6 +105,9 @@ export default function ApplicationForm() {
   }
 
   const missingRequired = !profile.name?.trim() || !profile.email?.trim();
+  function updateProfile(field, value) {
+    setProfile(current => ({ ...current, [field]: value }));
+  }
 
   return (
     <section className="page-wrap narrow application-form-page">
@@ -129,7 +136,11 @@ export default function ApplicationForm() {
           event.preventDefault();
           setError('');
           if (missingRequired) {
-            setError('Your name and email are required. Update them in your profile before applying.');
+            setError('Your name and email are required.');
+            return;
+          }
+          if (profile.skills?.length > 50 || profile.skills?.some(skill => skill.length > 80)) {
+            setError('Enter up to 50 skills, with no more than 80 characters per skill.');
             return;
           }
           setStep('review');
@@ -137,12 +148,35 @@ export default function ApplicationForm() {
           <div className="application-profile-grid">
             {profileFields.map(([key, label]) => (
               <label key={key}>{label}
-                <input value={key === 'email' ? profile.email || user?.email || '' : profile[key] || ''} readOnly />
+                <input
+                  type={key === 'email' ? 'email' : 'text'}
+                  value={key === 'email' ? profile.email || user?.email || '' : profile[key] || ''}
+                  onChange={event => updateProfile(key, event.target.value)}
+                  required={key === 'name' || key === 'email'}
+                  maxLength={{
+                    email: 254,
+                    phone: 40,
+                    location: 160,
+                    education: 500,
+                    experience: 2000,
+                    name: 160
+                  }[key]}
+                />
               </label>
             ))}
           </div>
           <div className="application-skills">
-            <b>Skills</b>
+            <label>Skills (comma-separated)
+              <input
+                value={(profile.skills || []).join(', ')}
+                onChange={event => updateProfile(
+                  'skills',
+                  event.target.value.split(',').map(skill => skill.trim()).filter(Boolean)
+                )}
+                placeholder="Add skills separated by commas"
+                maxLength={4096}
+              />
+            </label>
             <div className="detail-tags">
               {(profile.skills || []).length
                 ? profile.skills.map(skill => <span className="tag" key={skill}>{skill}</span>)

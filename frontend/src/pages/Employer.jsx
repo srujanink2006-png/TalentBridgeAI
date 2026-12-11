@@ -226,6 +226,8 @@ export function Applicants() {
   const filteredApps = useMemo(() => apps.filter(application => [
     application.candidate?.name,
     application.candidate?.email,
+    application.profileSnapshot?.name,
+    application.profileSnapshot?.email,
     application._id,
     application.candidate?.headline
   ].join(' ').toLowerCase().includes(query.trim().toLowerCase())), [apps, query]);
@@ -241,13 +243,14 @@ export function Applicants() {
           {filteredApps.map(application => {
             const draft = drafts[application._id] || {};
             const profile = application.profileSnapshot || application.candidate || {};
+            const candidateName = profile.name || application.candidate?.name || 'Candidate';
             const resumeUrl = application.resumeUrl || application.candidate?.resumeUrl;
             return (
               <article className="panel recruiter-application" key={application._id}>
                 <div className="application-card-heading">
                   <div className="application-candidate-heading">
-                    <div className="company-avatar">{application.candidate?.name?.[0] || 'C'}</div>
-                    <div><h2>{application.candidate?.name}</h2><p>{application.candidate?.headline || application.candidate?.email}</p></div>
+                    <div className="company-avatar">{candidateName[0]}</div>
+                    <div><h2>{candidateName}</h2><p>{application.candidate?.headline || profile.email || application.candidate?.email}</p></div>
                   </div>
                   <span className={`status status-${application.status}`}>{application.status?.replace(/_/g, ' ')}</span>
                 </div>
@@ -261,6 +264,7 @@ export function Applicants() {
                   <div><dt>Phone</dt><dd>{profile.phone || application.candidate?.phone || '—'}</dd></div>
                   <div><dt>Location</dt><dd>{profile.location || application.candidate?.location || '—'}</dd></div>
                   <div><dt>Education</dt><dd>{profile.education || application.candidate?.education || '—'}</dd></div>
+                  <div><dt>Experience</dt><dd>{profile.experience || application.candidate?.experience || '—'}</dd></div>
                   <div><dt>Skills</dt><dd>{profile.skills?.join(', ') || application.candidate?.skills?.join(', ') || '—'}</dd></div>
                 </dl>
                 {resumeUrl && <a className="text-link" href={`${apiOrigin}${resumeUrl}`} target="_blank" rel="noreferrer">View resume</a>}

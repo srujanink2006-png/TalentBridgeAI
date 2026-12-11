@@ -1,4 +1,5 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Router } from 'express';
@@ -65,15 +66,7 @@ function cleanDescription(description = '') {
 }
 
 function normalizeRemoteOkJob(job) {
-  if (!job?.id || !job.position || !job.company || !job.url || !job.date) return null;
-
-  let applyUrl;
-  try {
-    applyUrl = new URL(job.url);
-  } catch {
-    return null;
-  }
-  if (applyUrl.protocol !== 'https:' || !['remoteok.com', 'www.remoteok.com'].includes(applyUrl.hostname)) return null;
+  if (!job?.id || !job.position || !job.company || !job.date) return null;
 
   const tags = Array.isArray(job.tags) ? job.tags.filter(tag => typeof tag === 'string') : [];
   const typeTag = tags.find(tag => /^(full[- ]time|part[- ]time|contract|internship|temporary)$/i.test(tag));
@@ -113,15 +106,7 @@ function normalizeRemoteOkJob(job) {
 }
 
 function normalizeRemotiveJob(job) {
-  if (!job?.id || !job.title || !job.company_name || !job.url || !job.publication_date) return null;
-
-  let applyUrl;
-  try {
-    applyUrl = new URL(job.url);
-  } catch {
-    return null;
-  }
-  if (applyUrl.protocol !== 'https:' || !['remotive.com', 'www.remotive.com'].includes(applyUrl.hostname)) return null;
+  if (!job?.id || !job.title || !job.company_name || !job.publication_date) return null;
 
   const postedAt = new Date(job.publication_date);
   if (Number.isNaN(postedAt.getTime())) return null;
@@ -169,22 +154,11 @@ function normalizeHimalayasJob(job) {
   const restrictions = Array.isArray(job?.locationRestrictions) ? job.locationRestrictions : [];
   const expiryDate = Number(job.expiryDate);
   const postedAt = new Date(Number(job.pubDate) * 1000);
-  if (!job?.title || !job.companyName || !job.applicationLink
+  if (!job?.title || !job.companyName
     || !restrictions.some(country => String(country).toLowerCase() === 'india')
     || !Number.isFinite(expiryDate) || expiryDate <= Date.now() / 1000
     || Number.isNaN(postedAt.getTime()) || postedAt.getTime() > Date.now()
     || /not open for applications|private listing/i.test(job.description || '')) return null;
-
-  let applyUrl;
-  let sourceUrl;
-  try {
-    applyUrl = new URL(job.applicationLink);
-    sourceUrl = new URL(job.guid || job.applicationLink);
-  } catch {
-    return null;
-  }
-  if (applyUrl.protocol !== 'https:' || sourceUrl.protocol !== 'https:'
-    || !['himalayas.app', 'www.himalayas.app'].includes(sourceUrl.hostname)) return null;
 
   const companyLogoUrl = typeof job.companyLogo === 'string' ? job.companyLogo : '';
   let companyLogo = '';
@@ -217,7 +191,10 @@ function normalizeHimalayasJob(job) {
   const salaryText = minimum || maximum
     ? `${currency ? `${currency} ` : ''}${salaryAmount}${salaryPeriod ? ` / ${salaryPeriod}` : ''}`
     : '';
-  const sourceId = sourceUrl.pathname.replace(/[^a-z0-9]+/gi, '-');
+  const sourceIdentity = [job.guid, job.id, job.slug].find(value =>
+    (typeof value === 'string' || typeof value === 'number') && String(value).trim()
+  ) || `${job.companyName}|${job.title}|${job.pubDate}`;
+  const sourceId = createHash('sha256').update(String(sourceIdentity)).digest('hex');
   const exactIndiaLocation = restrictions.length === 1;
   const categories = [
     ...(Array.isArray(job.categories) ? job.categories : []),
