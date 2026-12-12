@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { createHash } from 'node:crypto';
 import OpenAI from 'openai';
 import { protect, allow } from '../middleware/auth.js';
+import { requireResumeStorage } from '../middleware/resumeStorage.js';
 import { Job, ResumeAnalysis, User } from '../models/index.js';
 import { buildCareerAdvice, buildInterviewPractice } from '../services/careerGuidance.js';
 import { buildResumeReport, matchResumeToJobs } from '../services/resumeAnalyzer.js';
@@ -68,7 +69,7 @@ async function activeJobMatches(report, text) {
     .lean();
   return matchResumeToJobs(report, text, jobs).slice(0, 20);
 }
-router.get('/resume-analysis', protect, allow('seeker'), wrap(async (req, res) => {
+router.get('/resume-analysis', protect, allow('seeker'), requireResumeStorage, wrap(async (req, res) => {
   const text = typeof req.user.resumeText === 'string' ? req.user.resumeText : '';
   if (text.length < 80) return res.json({ analysis: null, mode: null, updatedAt: null });
   const saved = await ResumeAnalysis.findOne({ user: req.user._id });
@@ -84,7 +85,7 @@ router.get('/resume-analysis', protect, allow('seeker'), wrap(async (req, res) =
     updatedAt: saved.updatedAt
   });
 }));
-router.post('/analyze-resume', protect, allow('seeker'), wrap(async (req, res) => {
+router.post('/analyze-resume', protect, allow('seeker'), requireResumeStorage, wrap(async (req, res) => {
   const text = (typeof req.user.resumeText === 'string' ? req.user.resumeText : '').trim().slice(0, 30_000);
   if (text.length < 80) {
     return res.status(400).json({ message: 'We could not extract enough text. Upload a readable PDF or DOCX resume and try again.' });
@@ -151,7 +152,7 @@ router.post('/analyze-resume', protect, allow('seeker'), wrap(async (req, res) =
   );
   res.json({ analysis: analyzed.result, report: analyzed.report, matches, mode: analyzed.mode, updatedAt: analyzed.updatedAt });
 }));
-router.get('/recommended-jobs', protect, allow('seeker'), wrap(async (req, res) => {
+router.get('/recommended-jobs', protect, allow('seeker'), requireResumeStorage, wrap(async (req, res) => {
   const text = typeof req.user.resumeText === 'string' ? req.user.resumeText.trim() : '';
   if (text.length < 80) return res.json({ matches: [] });
   const saved = await ResumeAnalysis.findOne({ user: req.user._id });

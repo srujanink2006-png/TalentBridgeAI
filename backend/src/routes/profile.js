@@ -5,7 +5,12 @@ import fs from 'fs';
 import { randomUUID } from 'node:crypto';
 import { Application, Job, ResumeAnalysis, User } from '../models/index.js';
 import { allow, protect } from '../middleware/auth.js';
-import { resumeStorageDirectory } from '../config/resumeStorage.js';
+import {
+  resumeStorageAvailable,
+  resumeStorageDirectory,
+  resumeStorageUnavailableMessage
+} from '../config/resumeStorage.js';
+import { requireResumeStorage } from '../middleware/resumeStorage.js';
 import { extractResumeText } from '../services/resumeFiles.js';
 import { wrap } from '../utils/async.js';
 const router = Router();
@@ -14,7 +19,15 @@ const configuredFileSizeMb = Number(process.env.MAX_FILE_SIZE_MB);
 const maxFileSizeMb = Number.isFinite(configuredFileSizeMb) && configuredFileSizeMb > 0
   ? Math.min(configuredFileSizeMb, 5)
   : 5;
-const storage = multer.diskStorage({ destination: dir, filename: (req, file, cb) => cb(null, `${randomUUID()}${path.extname(file.originalname).toLowerCase()}`) });
+const storage = multer.diskStorage({
+  destination(req, file, cb) {
+    if (!resumeStorageAvailable || !dir) {
+      return cb(Object.assign(new Error(resumeStorageUnavailableMessage), { status: 503 }));
+    }
+    cb(null, dir);
+  },
+  filename: (req, file, cb) => cb(null, `${randomUUID()}${path.extname(file.originalname).toLowerCase()}`)
+});
 const upload = multer({ storage, limits: { fileSize: maxFileSizeMb * 1024 * 1024, files: 1, fields: 0, parts: 1 }, fileFilter: (req, file, cb) => {
   const ext = path.extname(file.originalname).toLowerCase();
   if (!['.pdf','.docx'].includes(ext)) {
@@ -23,7 +36,8 @@ const upload = multer({ storage, limits: { fileSize: maxFileSizeMb * 1024 * 1024
   cb(null, true);
 }});
 function storedResumePath(resumeUrl) {
-  if (typeof resumeUrl !== 'string' || !resumeUrl.startsWith('/uploads/')) return null;
+  if (!resumeStorageAvailable || !resumeStorageDirectory
+    || typeof resumeUrl !== 'string' || !resumeUrl.startsWith('/uploads/')) return null;
   const filename = path.basename(resumeUrl);
   if (!filename) return null;
   const resolvedDirectory = path.resolve(dir);
@@ -52,7 +66,7 @@ router.put('/', protect, wrap(async (req, res) => {
   });
   await req.user.save(); res.json({ profile: req.user });
 }));
-router.post('/resume', protect, allow('seeker'), upload.single('resume'), wrap(async (req, res) => {
+router.post('/resume', protect, allow('seeker'), requireResumeStorage, upload.single('resume'), wrap(async (req, res) => {
   if (!req.file) return res.status(400).json({ message: 'Upload a PDF or DOCX resume' });
   let text;
   try {
@@ -108,7 +122,7 @@ router.delete('/resume', protect, allow('seeker'), wrap(async (req, res) => {
   await ResumeAnalysis.deleteOne({ user: req.user._id });
   res.json({ message: 'Resume and saved analysis removed.' });
 }));
-router.get('/resume-file/:candidateId?', protect, wrap(async (req, res) => {
+router.get('/resume-file/:candidateId?', protect, requireResumeStorage, wrap(async (req, res) => {
   const candidateId = req.params.candidateId || String(req.user._id);
   let resumeUrl;
 

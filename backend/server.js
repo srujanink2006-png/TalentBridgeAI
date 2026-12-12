@@ -1,11 +1,13 @@
 
 import 'dotenv/config';
 
+import dns from 'node:dns';
 import express from 'express';
 import mongoose from 'mongoose';
 import cors from 'cors';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
+import { isIP } from 'node:net';
 
 import authRoutes from './src/routes/auth.js';
 import jobRoutes from './src/routes/jobs.js';
@@ -169,8 +171,23 @@ app.use((err, req, res, next) => {
 // MongoDB connection and server startup
 const port = process.env.PORT || 5000;
 
+function configureMongoDnsResolvers() {
+  const configuredServers = process.env.MONGODB_DNS_SERVERS?.trim();
+  if (!configuredServers) return;
+
+  const servers = configuredServers.split(',').map(server => server.trim()).filter(Boolean);
+  if (!servers.length || servers.some(server => !isIP(server))) {
+    throw new Error('MONGODB_DNS_SERVERS must be a comma-separated list of DNS server IP addresses.');
+  }
+
+  // The MongoDB driver's SRV/TXT queries use dns.promises.resolve; dns.lookup remains OS-managed.
+  dns.setServers(servers);
+  console.log('Configured DNS resolvers for MongoDB SRV/TXT lookups.');
+}
+
 async function startServer() {
   try {
+    configureMongoDnsResolvers();
     console.log('Connecting to MongoDB...');
 
     await mongoose.connect(process.env.MONGODB_URI, {
