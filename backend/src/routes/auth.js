@@ -26,8 +26,23 @@ router.post('/login', wrap(async (req, res) => {
     return res.status(400).json({ message: 'Email and password are required' });
   }
   const user = await User.findOne({ email }).select('+password');
-  if (!user || !(await bcrypt.compare(req.body.password || '', user.password)))
+  if (!user || user.role === 'admin' || user.isActive === false || !(await bcrypt.compare(req.body.password || '', user.password)))
     return res.status(401).json({ message: 'Invalid email or password' });
+  user.lastLogin = new Date();
+  await user.save();
+  res.json({ token: issue(user), user: { id: user._id, name: user.name, email: user.email, role: user.role } });
+}));
+router.post('/admin/login', wrap(async (req, res) => {
+  const email = typeof req.body.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+  if (!email || typeof req.body.password !== 'string') {
+    return res.status(400).json({ message: 'Email and password are required' });
+  }
+  const user = await User.findOne({ email, role: 'admin' }).select('+password');
+  if (!user || user.isActive !== true || !(await bcrypt.compare(req.body.password, user.password))) {
+    return res.status(401).json({ message: 'Invalid admin email or password' });
+  }
+  user.lastLogin = new Date();
+  await user.save();
   res.json({ token: issue(user), user: { id: user._id, name: user.name, email: user.email, role: user.role } });
 }));
 router.get('/me', protect, wrap(async (req, res) => res.json({ user: req.user })));

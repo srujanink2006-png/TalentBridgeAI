@@ -48,6 +48,7 @@ Open `http://localhost:5173`. `frontend/.env` can use `VITE_API_URL=http://local
 4. Add these environment variables:
    - `NODE_ENV=production`
    - `MONGODB_URI=<your Atlas connection string>`
+   - `MONGODB_DNS_SERVERS` (optional; leave unset to use Render's DNS, or configure comma-separated resolver IPs if needed)
    - `JWT_SECRET=<a long random secret>`
    - `CLIENT_URL=https://<your-vercel-domain>.vercel.app`
    - `OPENAI_API_KEY=<optional>`
@@ -95,13 +96,7 @@ Existing resume files on an earlier ephemeral Render filesystem will not be avai
 3. Open the Vercel site.
 4. Register a seeker account and an employer account.
 5. Confirm login, profile update, resume upload, job posting, application submission, notifications, and AI fallback features.
-6. Promote a test account to `admin` only from MongoDB:
-```javascript
-db.users.updateOne(
-  { email: "admin@example.com" },
-  { $set: { role: "admin" } }
-)
-```
+6. Provision the first administrator from a trusted backend environment by setting `ADMIN_NAME`, `ADMIN_EMAIL`, and `ADMIN_PASSWORD`, then running `npm run admin:create` from the backend directory. The script refuses to create another admin and stores only a bcrypt hash. Never create admin accounts through public registration or place admin credentials in frontend environment variables.
 
 ## 6. Common deployment errors
 

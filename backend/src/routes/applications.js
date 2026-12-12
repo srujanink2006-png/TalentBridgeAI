@@ -59,6 +59,7 @@ router.post('/:jobId', protect, allow('seeker'), [
       status: 'applied',
       statusHistory: [{
         status: 'applied',
+        previousStatus: '',
         changedBy: req.user._id,
         note: job.external
           ? 'Saved to TalentBridge tracking; not sent to the external employer'
@@ -119,24 +120,39 @@ router.get('/:id', protect, wrap(async (req, res) => {
 }));
 
 router.patch('/:id/status', protect, allow('employer', 'admin'), [
-  body('status').optional().isIn(recruiterStatuses),
+  body('status').optional().isString(),
   body('candidateMessage').optional().isString().isLength({ max: 1000 }),
+  body('rejectionReason').optional().isString().isLength({ max: 1000 }),
   body('recruiterNotes').optional().isString().isLength({ max: 4000 }),
   body('interview').optional().isObject()
 ], wrap(async (req, res) => {
   const errors = validationResult(req);
   if (!errors.isEmpty()) return res.status(400).json({ message: 'Please check the application update', errors: errors.array() });
 
+  const allowedStatuses = req.user.role === 'admin'
+    ? [...recruiterStatuses, 'applied', 'withdrawn']
+    : recruiterStatuses;
+  if (req.body.status !== undefined && !allowedStatuses.includes(req.body.status)) {
+    return res.status(400).json({ message: 'Invalid application status.' });
+  }
+  if (req.user.role === 'admin' && req.body.status === 'rejected'
+    && (typeof req.body.rejectionReason !== 'string' || !req.body.rejectionReason.trim())) {
+    return res.status(400).json({ message: 'A rejection reason is required.' });
+  }
+
   const application = await Application.findById(req.params.id).populate('job');
   if (!application) return res.status(404).json({ message: 'Application not found' });
   if (!application.job) return res.status(404).json({ message: 'The associated job no longer exists' });
-  if (application.job.external) {
+  if (application.job.external && req.user.role !== 'admin') {
     return res.status(409).json({ message: 'Applications for external listings are tracked in TalentBridge only; their employers cannot update status here.' });
   }
   if (req.user.role !== 'admin' && String(application.job.employer) !== String(req.user._id)) {
     return res.status(403).json({ message: 'Not authorized' });
   }
-  if (finalStatuses.includes(application.status)) {
+  if (req.body.status === application.status) {
+    return res.status(409).json({ message: 'The application already has this status.' });
+  }
+  if (req.user.role !== 'admin' && finalStatuses.includes(application.status)) {
     return res.status(409).json({ message: 'This application is already in a final status.' });
   }
 
@@ -146,8 +162,14 @@ router.patch('/:id/status', protect, allow('employer', 'admin'), [
     application.status = req.body.status;
     application.statusHistory.push({
       status: req.body.status,
+      previousStatus,
       changedBy: req.user._id,
-      note: typeof req.body.candidateMessage === 'string' ? req.body.candidateMessage.trim() : ''
+      note: req.body.status === 'rejected' && req.user.role === 'admin'
+        ? req.body.rejectionReason.trim()
+        : typeof req.body.candidateMessage === 'string' ? req.body.candidateMessage.trim() : '',
+      rejectionReason: req.body.status === 'rejected' && req.user.role === 'admin'
+        ? req.body.rejectionReason.trim()
+        : ''
     });
   }
   if (req.body.recruiterNotes !== undefined) {
@@ -169,7 +191,14 @@ router.patch('/:id/status', protect, allow('employer', 'admin'), [
       || beforeInstructions !== instructions.trim();
   }
 
-  await application.save();
+  try {
+    await application.save();
+  } catch (error) {
+    if (error.name === 'VersionError') {
+      return res.status(409).json({ message: 'This application was updated by someone else. Reload and try again.' });
+    }
+    throw error;
+  }
 
   const candidateMessage = typeof req.body.candidateMessage === 'string'
     ? req.body.candidateMessage.trim()
@@ -177,7 +206,9 @@ router.patch('/:id/status', protect, allow('employer', 'admin'), [
   if (application.status !== previousStatus || interviewChanged || candidateMessage) {
     const notificationMessage = candidateMessage || (
       application.status !== previousStatus
-        ? `Your application for ${application.job.title} is now ${application.status.replace(/_/g, ' ')}.`
+        ? application.status === 'rejected' && req.user.role === 'admin'
+          ? `Your application for ${application.job.title} was rejected. Reason: ${req.body.rejectionReason.trim()}`
+          : `Your application for ${application.job.title} is now ${application.status.replace(/_/g, ' ')}.`
         : `Interview details for ${application.job.title} have been updated.`
     );
     await Notification.create({
@@ -202,15 +233,24 @@ router.patch('/:id/withdraw', protect, allow('seeker'), wrap(async (req, res) =>
     return res.status(409).json({ message: 'This application can no longer be withdrawn.' });
   }
 
+  const previousStatus = application.status;
   application.status = 'withdrawn';
   application.statusHistory.push({
     status: 'withdrawn',
+    previousStatus,
     changedBy: req.user._id,
     note: application.job.external
       ? 'Tracking record withdrawn by candidate; the external employer was not notified'
       : 'Withdrawn by candidate'
   });
-  await application.save();
+  try {
+    await application.save();
+  } catch (error) {
+    if (error.name === 'VersionError') {
+      return res.status(409).json({ message: 'This application was updated by someone else. Reload and try again.' });
+    }
+    throw error;
+  }
   if (!application.job.external) {
     await Notification.create({
       user: application.job.employer,

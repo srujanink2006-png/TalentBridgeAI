@@ -5,6 +5,8 @@ const userSchema = new mongoose.Schema({
   email: { type: String, required: true, unique: true, lowercase: true, trim: true },
   password: { type: String, required: true, select: false },
   role: { type: String, enum: ['seeker', 'employer', 'admin'], default: 'seeker' },
+  isActive: { type: Boolean, default: true },
+  lastLogin: Date,
   avatar: String, headline: String, location: String, phone: String,
   skills: [String], experience: String, education: String,
   companyName: String, companyWebsite: String, companyVerified: { type: Boolean, default: false },
@@ -64,8 +66,10 @@ const applicationProfileSchema = new mongoose.Schema({
 
 const applicationHistorySchema = new mongoose.Schema({
   status: { type: String, required: true },
+  previousStatus: String,
   changedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
   note: { type: String, maxlength: 1000, default: '' },
+  rejectionReason: { type: String, maxlength: 1000, default: '' },
   changedAt: { type: Date, default: Date.now }
 }, { _id: false });
 
@@ -98,7 +102,7 @@ const applicationSchema = new mongoose.Schema({
   interview: { type: interviewSchema, default: () => ({}) },
   recruiterNotes: { type: String, maxlength: 4000, default: '' },
   matchScore: Number
-}, { timestamps: true });
+}, { timestamps: true, optimisticConcurrency: true });
 applicationSchema.index({ job: 1, candidate: 1 }, { unique: true });
 
 const notificationSchema = new mongoose.Schema({

@@ -7,6 +7,7 @@ export async function protect(req, res, next) {
     const payload = jwt.verify(token, process.env.JWT_SECRET);
     req.user = await User.findById(payload.id);
     if (!req.user) return res.status(401).json({ message: 'Account not found' });
+    if (req.user.isActive === false) return res.status(403).json({ message: 'This account is inactive' });
     next();
   } catch { return res.status(401).json({ message: 'Invalid or expired token' }); }
 }

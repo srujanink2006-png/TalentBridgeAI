@@ -138,9 +138,18 @@ router.get('/resume-file/:candidateId?', protect, wrap(async (req, res) => {
     if (!application) return res.status(403).json({ message: 'Not authorized to view this resume.' });
     resumeUrl = application.resumeUrl;
   } else if (req.user.role === 'admin') {
-    const candidate = await User.findById(candidateId).select('resumeUrl');
-    if (!candidate) return res.status(404).json({ message: 'Candidate not found.' });
-    resumeUrl = candidate.resumeUrl;
+    if (req.query.applicationId) {
+      const application = await Application.findOne({
+        _id: req.query.applicationId,
+        candidate: candidateId
+      }).select('resumeUrl');
+      if (!application) return res.status(404).json({ message: 'Application not found.' });
+      resumeUrl = application.resumeUrl;
+    } else {
+      const candidate = await User.findById(candidateId).select('resumeUrl');
+      if (!candidate) return res.status(404).json({ message: 'Candidate not found.' });
+      resumeUrl = candidate.resumeUrl;
+    }
   } else {
     return res.status(403).json({ message: 'Not authorized' });
   }

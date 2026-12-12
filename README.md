@@ -56,36 +56,40 @@ Open `http://localhost:5173`.
 
 Set `VITE_API_URL=http://localhost:5000/api` in `frontend\.env` when the backend uses its default local address. Resume review, career planning, and interview practice have labeled built-in fallbacks when `OPENAI_API_KEY` is blank. Job-fit matching still requires a valid key.
 
+If the Windows default DNS resolver returns `EBADRESP` for the Atlas SRV record, set `MONGODB_DNS_SERVERS=8.8.8.8,8.8.4.4` in the backend process environment and restart the API. This configures Node's `dns.promises.resolve` path used by the installed MongoDB driver for SRV/TXT records while preserving the `mongodb+srv://` URI and TLS. It does not override OS `dns.lookup`; if SRV resolution succeeds but host connection lookup still fails, fix the system DNS configuration. Leave this variable unset on Render unless you intentionally need a custom resolver.
+
 ### 3. Create the first admin
-Register a normal account, then promote it directly in MongoDB:
-```javascript
-db.users.updateOne({ email: "you@example.com" }, { $set: { role: "admin" } })
+Set `ADMIN_NAME`, `ADMIN_EMAIL`, and `ADMIN_PASSWORD` in the backend process environment. Use a password with at least 12 characters. From `backend`, run:
+```powershell
+npm run admin:create
 ```
-Never expose public admin self-registration.
+The backend-only script hashes the password and creates the first admin in the existing MongoDB `User` collection. It refuses to run if an admin already exists; it never prints or stores the password. Admins sign in at `http://localhost:5173/admin/login`. Public registration cannot create admin accounts.
 
 ## Environment variables
 
 Backend `.env`:
 - `PORT=5000`
 - `MONGODB_URI=mongodb://127.0.0.1:27017/talentbridge`
+- `MONGODB_DNS_SERVERS` (optional comma-separated DNS server IPs for MongoDB SRV/TXT lookups)
 - `JWT_SECRET=replace-with-a-long-random-secret`
 - `CLIENT_URL=http://localhost:5173,http://127.0.0.1:5173`
 - `OPENAI_API_KEY=...`
 - `OPENAI_MODEL=gpt-4.1-mini`
 - `MAX_FILE_SIZE_MB=5`
+- `ADMIN_NAME`, `ADMIN_EMAIL`, `ADMIN_PASSWORD` (only when provisioning the first admin)
 
 Frontend `.env`:
 - `VITE_API_URL=http://localhost:5000/api`
 
 ## API overview
-- `POST /api/auth/register`, `POST /api/auth/login`, `GET /api/auth/me`
+- `POST /api/auth/register`, `POST /api/auth/login`, `POST /api/auth/admin/login`, `GET /api/auth/me`
 - `GET/POST /api/jobs`, `GET/PUT/DELETE /api/jobs/:id`
 - `GET /api/jobs/market` (Remote OK, Remotive, and Himalayas public job feeds)
 - `POST /api/applications/:jobId`, `GET /api/applications/mine`
 - `GET /api/applications/job/:jobId`, `PATCH /api/applications/:id/status`
 - `GET/PUT /api/profile`, `POST /api/profile/resume`
 - `GET /api/ai/resume-analysis`, `POST /api/ai/analyze-resume`, `POST /api/ai/match/:jobId`, `POST /api/ai/interview`, `POST /api/ai/career-advice`
-- `POST /api/reports`, `GET /api/admin/overview`, `GET /api/admin/jobs`, `PATCH /api/admin/jobs/:id/verify`
+- `POST /api/reports`, `GET /api/admin/overview`, `GET /api/admin/applications`, `GET /api/admin/users`, `GET /api/admin/jobs`, `PATCH /api/admin/jobs/:id/verify`
 - `GET /api/notifications`
 
 ## Production checklist
